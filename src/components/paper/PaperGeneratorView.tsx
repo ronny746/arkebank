@@ -1611,10 +1611,12 @@ export default function PaperGeneratorView({
     setSelectedBoard('CBSE');
     setAssessmentType('chapter');
     setCompetitiveExam('JEE Main');
-    setSelectedClass(classesList[0] || 'Class 12');
-    setSelectedSubjects([subjectsList[0] || 'Physics']);
-    setSelectedSubject(subjectsList[0] || 'Physics');
-    setPickerSubject(subjectsList[0] || 'Physics');
+    // Class 10 Science has Core EN/HI content; the first class in the list
+    // (Class 6) has none, so a fresh paper would start on an empty bank.
+    setSelectedClass('Class 10');
+    setSelectedSubjects(['Science']);
+    setSelectedSubject('Science');
+    setPickerSubject('Science');
     setTotalQuestions(25);
     setTimeAllowed('60 Mins');
     setExamTitle('Comprehensive Assessment Test 2026');
