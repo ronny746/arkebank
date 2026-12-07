@@ -1316,13 +1316,10 @@ export default function PaperGeneratorView({
         setPaperQuestions(previous => [...previous, ...additions]);
         setStudioTab('editor');
         setBuilderMode('edit');
-        if (data.partial) {
-          setGenerationError({
-            message: data.warning || 'One requested question is not available for the exact difficulty split. The available matching questions are ready for review.',
-            available: Number(data.available) || additions.length,
-            requested: totalQuestions,
-          });
-          showToast(`Added ${additions.length} matching questions. Review the paper and add the final slot manually if needed.`);
+        // The server never returns a short paper any more; a warning means a
+        // section's format split shifted (e.g. 21 MCQ + 4 numerical).
+        if (data.warning) {
+          showToast(String(data.warning));
         } else {
           showToast(`🎉 Added ${additions.length} generated questions. Your paper now has ${paperQuestions.length + additions.length}/${totalQuestions} questions.`);
         }

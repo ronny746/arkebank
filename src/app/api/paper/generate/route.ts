@@ -251,6 +251,31 @@ export async function POST(req: Request) {
     // subject → format → Easy → Moderate → Tough.
     const sliceDocs = await Promise.all(slices.map((slice) =>
       Promise.all(DIFFICULTY_LEVELS.map((level) => sampleTier(slice.match, { $in: levelTiers[level] }, slice.targets[level])))));
+    // Fixed format sections (JEE Main 20 MCQ + 5 numerical) can be short in a
+    // level, e.g. Core EN/HI has no Tough Mathematics numerical. Fill such a
+    // gap from a sibling format of the SAME subject and SAME level: subject
+    // quota and difficulty split stay exact, only the format split shifts,
+    // and the teacher is told.
+    const formatSwaps: string[] = [];
+    for (let index = 0; index < slices.length; index += 1) {
+      const slice = slices[index];
+      const siblings = slices.map((other, otherIndex) => ({ other, otherIndex }))
+        .filter(({ other, otherIndex }) => otherIndex !== index && other.subject === slice.subject);
+      if (!siblings.length) continue;
+      for (let levelIndex = 0; levelIndex < DIFFICULTY_LEVELS.length; levelIndex += 1) {
+        const level = DIFFICULTY_LEVELS[levelIndex];
+        let missing = slice.targets[level] - sliceDocs[index][levelIndex].length;
+        for (const { other, otherIndex } of siblings) {
+          if (missing <= 0) break;
+          const taken = new Set(sliceDocs.flat(2).map((doc) => String(doc._id || doc.id)));
+          const extra = await sampleTier({ ...other.match, _id: { $nin: questionIdVariants([...taken]) } }, { $in: levelTiers[level] }, missing);
+          sliceDocs[otherIndex][levelIndex].push(...extra);
+          if (extra.length) formatSwaps.push(t('api.paper.formatSwap', { subject: slice.subject, count: extra.length, from: slice.format, to: other.format, level: t(`paper.difficulty.label.${level}`) }));
+          missing -= extra.length;
+        }
+      }
+    }
+
     const collectedIds = new Set<string>();
     const allQuestions: any[] = [];
     for (const levelDocs of sliceDocs) {
@@ -304,6 +329,7 @@ export async function POST(req: Request) {
       requestedCount: totalCount,
       available: formattedQuestions.length,
       plan: effectivePlan,
+      ...(formatSwaps.length ? { warning: formatSwaps.join(' ') } : {}),
       questions: formattedQuestions,
     });
   } catch (error: any) {
