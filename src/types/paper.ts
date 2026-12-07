@@ -94,6 +94,8 @@ export interface SavedPaper {
   instituteName: string;
   class_std: string;
   subject: string;
+  /** Question bank the paper was generated from (absent on older papers). */
+  dataset?: string;
   timeAllowed: string;
   totalMarks: number;
   totalQuestions: number;

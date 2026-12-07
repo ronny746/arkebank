@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import ExamCreatorModal from '@/components/exams/ExamCreatorModal';
 import type { TenantBrand } from '@/lib/tenant';
+import { t } from '@/lib/i18n';
 
 interface SavedPapersViewProps {
   onLoadPaper: (paper: SavedPaper) => void;
@@ -294,6 +295,10 @@ export default function SavedPapersView({
                     <span>{dateStr}</span>
                   </span>
                 </div>
+                {/* Which question bank the paper was built from (stored since Dec 2026). */}
+                {paper.dataset && ['core_en_hi', 'third_dataset', 'testlypro', 'pyq', 'all'].includes(paper.dataset) && (
+                  <span className="paper-dataset-badge">{t('paper.savedCard.dataset', { dataset: t(`paper.dataset.${paper.dataset as 'core_en_hi' | 'third_dataset' | 'testlypro' | 'pyq' | 'all'}`) })}</span>
+                )}
 
                 <h3 className="paper-card-title">{paper.title}</h3>
                 <div className="paper-institute-sub">{paper.instituteName || tenant.paperInstituteName}</div>

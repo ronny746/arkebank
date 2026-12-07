@@ -7,6 +7,12 @@ import { applyTenantDatasetScope } from '@/lib/tenant';
 import { questionIdVariants } from '@/lib/question-ids';
 import { allocateDifficultyTargets, DIFFICULTY_LEVELS, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
+import { buildSubjectPlan, planSlices, planTotal, type SubjectPlanEntry } from '@/lib/paper-plan';
+
+// Upper bound for any single query, so a slow scope fails fast and clearly.
+const QUERY_TIME_LIMIT_MS = 20000;
+const MAX_SUBJECTS = 6;
+const MAX_SCOPES = 400;
 
 export async function POST(req: Request) {
   try {
@@ -51,6 +57,7 @@ export async function POST(req: Request) {
     const class_std = asText(rawClassStd, 'all');
     const subject = asText(rawSubject, 'all');
     const lang = asText(rawLang, 'all');
+    const exactScopesInput: unknown[] = Array.isArray(scopes) ? scopes : [];
     const topics: string[] = Array.isArray(rawTopics)
       ? rawTopics.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item))
       : [];
@@ -70,15 +77,28 @@ export async function POST(req: Request) {
     const subjectList = competitive && assessmentType === 'full' && enforceAssessmentRule && competitiveExam !== 'JEE Advanced'
       ? officialFullSyllabusSubjects
       : requestedSubjects;
-    const selectedSubject = subjectList[0] || subject;
-    const derivedCount = (() => {
-      if (!competitive) return assessmentType === 'full' ? 50 : null;
-      if (assessmentType === 'full') return competitiveExam === 'NEET' ? 180 : competitiveExam === 'JEE Advanced' ? 18 * Math.max(1, subjectList.length) : 75;
-      if (assessmentType === 'chapter') return competitiveExam === 'NEET' ? (selectedSubject === 'Biology' ? 90 : 45) : competitiveExam === 'JEE Advanced' ? 18 : 25;
-      if (competitiveExam === 'NEET') return subjectList.reduce((sum: number, item: string) => sum + (item === 'Biology' ? 90 : 45), 0);
-      return (competitiveExam === 'JEE Advanced' ? 18 : 25) * Math.max(1, subjectList.length);
-    })();
-    const totalCount = Math.max(1, Math.min(180, (enforceAssessmentRule ? derivedCount : null) || parseInt(String(totalQuestions), 10) || 25));
+    // Competitive full/part papers follow the official per-subject plan;
+    // school papers and chapter tests honour the teacher's own count (a CBSE
+    // "Full syllabus · 35 questions" paper must deliver 35, not a fixed 50).
+    const requestedTotal = Math.max(1, Math.min(180, parseInt(String(totalQuestions), 10) || 25));
+    const plan = buildSubjectPlan({
+      competitive: competitive && enforceAssessmentRule,
+      competitiveExam,
+      assessmentType,
+      subjects: subjectList.length ? subjectList : (subject !== 'all' ? [subject] : []),
+      total: requestedTotal,
+      questionType,
+    });
+    // No subject chosen at all: one pooled slice over the whole scope.
+    // Zero-count entries (more subjects than questions) are dropped: they add
+    // work and a count with limit 0 is rejected by MongoDB.
+    const effectivePlan: SubjectPlanEntry[] = (plan.length ? plan : [{ subject: '', count: requestedTotal }]).filter((entry) => entry.count > 0);
+    // Every slice fans out into several parallel queries, so the request is
+    // bounded: real papers have at most a handful of subjects and 180 questions.
+    if (subjectList.length > MAX_SUBJECTS || exactScopesInput.length > MAX_SCOPES || planTotal(effectivePlan) > 180) {
+      return NextResponse.json({ success: false, error: t('api.paper.tooLarge') }, { status: 400 });
+    }
+    const totalCount = planTotal(effectivePlan);
 
     // Calculate count per difficulty
     const percentage = (value: unknown, fallback: number) => {
@@ -93,9 +113,8 @@ export async function POST(req: Request) {
     if (sumPct !== 100) {
       return NextResponse.json({ success: false, error: `Difficulty split must total exactly 100% (received ${sumPct}%).` }, { status: 400 });
     }
-    const [easyTarget, medTarget, hardTarget] = allocateDifficultyTargets(totalCount, [easyPct, medPct, hardPct]);
 
-    // Build base filter
+    // Filters shared by every subject slice.
     const baseMatch: Record<string, any> = {};
     // Tenant comes from the verified token: ARKE never samples TestlyPro.
     applyTenantDatasetScope(baseMatch, authUser.tenantId, dataset);
@@ -106,19 +125,12 @@ export async function POST(req: Request) {
         ? { $in: [...new Set([class_std, 'Class 11', 'Class 12'])] }
         : class_std;
     }
-    if (subjectList.length > 0) {
-      baseMatch.subject = { $in: subjectList };
-    } else if (subject && subject !== 'all') {
-      baseMatch.subject = subject;
-    }
-    const exactScopes = Array.isArray(scopes)
-      ? scopes.filter((scope: unknown): scope is { subject: string; topic: string } =>
+    const exactScopes = exactScopesInput.filter((scope: unknown): scope is { subject: string; topic: string } =>
         Boolean(scope) && typeof (scope as { subject?: unknown }).subject === 'string' && typeof (scope as { topic?: unknown }).topic === 'string',
-      )
-      : [];
+      );
     // A selected chapter is an explicit teacher instruction. Only fall back to
     // the selected subject pool when no chapter/topic scope was selected.
-    if (!exactScopes.length && Array.isArray(topics) && topics.length > 0) {
+    if (!exactScopes.length && topics.length > 0) {
       baseMatch.topic = { $in: topics };
     }
     if (lang && lang !== 'all') {
@@ -133,13 +145,29 @@ export async function POST(req: Request) {
     if (pyqOnly) {
       baseMatch.year = { $gt: 1990 };
     }
-    Object.assign(baseMatch, withQuestionType(baseMatch, questionType));
-    if (exactScopes.length) {
-      baseMatch.$and = [
-        ...(Array.isArray(baseMatch.$and) ? baseMatch.$and : []),
-        { $or: exactScopes.map((scope) => ({ subject: scope.subject, topic: scope.topic })) },
-      ];
-    }
+
+    // One slice per subject × format (e.g. JEE Main Physics MCQ 20, Physics
+    // numerical 5). Each slice gets its own Easy/Moderate/Tough split, so the
+    // difficulty mix holds inside every subject, not just across the paper.
+    type Slice = { subject: string; format: string; count: number; match: Record<string, unknown>; targets: Record<DifficultyLevel, number> };
+    const slices: Slice[] = effectivePlan.flatMap((entry) => {
+      const subjectScopes = entry.subject ? exactScopes.filter((scope) => scope.subject === entry.subject) : exactScopes;
+      return planSlices(entry, questionType).map(({ format, count }) => {
+        let match: Record<string, unknown> = { ...baseMatch };
+        if (entry.subject) match.subject = entry.subject;
+        match = withQuestionType(match, format);
+        // A subject with no chapter picked (e.g. Biology in a NEET part test
+        // where only P/C chapters were ticked) samples from the whole subject.
+        if (subjectScopes.length) {
+          match.$and = [
+            ...(Array.isArray(match.$and) ? match.$and : []),
+            { $or: subjectScopes.map((scope) => ({ subject: scope.subject, topic: scope.topic })) },
+          ];
+        }
+        const [easy, medium, hard] = allocateDifficultyTargets(count, [easyPct, medPct, hardPct]);
+        return { subject: entry.subject, format, count, match, targets: { easy, medium, hard } };
+      });
+    });
 
     const { db } = await connectToDatabase();
     const questionsCol = db.collection('questions');
@@ -158,34 +186,37 @@ export async function POST(req: Request) {
     const levelTiers: Record<DifficultyLevel, unknown[]> = pyqOnly
       ? { easy: ['0', 0], medium: ['1', 1], hard: ['2', 2] }
       : { easy: ['0', '1', 0, 1], medium: ['2', 2], hard: toughTiers };
-    const levelTargets: Record<DifficultyLevel, number> = { easy: easyTarget, medium: medTarget, hard: hardTarget };
 
-    // Counts are capped at the paper size: anything above it is "enough", and
-    // a bounded count stays cheap even on multi-million-row scopes.
-    const countAvailability = async (): Promise<DifficultyAvailability> => {
-      const counts = await Promise.all(DIFFICULTY_LEVELS.map((level) =>
-        questionsCol.countDocuments({ ...baseMatch, difficulty: { $in: levelTiers[level] } }, { limit: totalCount, maxTimeMS: 10000 })));
-      return {
-        requested: totalCount,
-        levels: Object.fromEntries(DIFFICULTY_LEVELS.map((level, index) => [
-          level,
-          { needed: levelTargets[level], available: counts[index] },
-        ])) as DifficultyAvailability['levels'],
-      };
+    // Per slice and level. Each count is capped at the slice size: anything
+    // above it is "enough", and a bounded count stays cheap on huge scopes.
+    // Totals per level feed the "Adjust split" panel; slice rows say exactly
+    // which subject/format is short.
+    const countAvailability = async (): Promise<DifficultyAvailability & { slices: Array<{ subject: string; format: string; level: DifficultyLevel; needed: number; available: number }> }> => {
+      const rows = await Promise.all(slices.flatMap((slice) => DIFFICULTY_LEVELS.map(async (level) => ({
+        subject: slice.subject,
+        format: slice.format,
+        level,
+        needed: slice.targets[level],
+        available: await questionsCol.countDocuments({ ...slice.match, difficulty: { $in: levelTiers[level] } }, { limit: slice.count, maxTimeMS: QUERY_TIME_LIMIT_MS }),
+      }))));
+      const levels = Object.fromEntries(DIFFICULTY_LEVELS.map((level) => {
+        const levelRows = rows.filter((row) => row.level === level);
+        return [level, {
+          needed: levelRows.reduce((sum, row) => sum + row.needed, 0),
+          available: levelRows.reduce((sum, row) => sum + row.available, 0),
+        }];
+      })) as DifficultyAvailability['levels'];
+      return { requested: totalCount, levels, slices: rows };
     };
 
     if (availabilityOnly) {
-      return NextResponse.json({ success: true, availability: await countAvailability() });
+      return NextResponse.json({ success: true, availability: await countAvailability(), plan: effectivePlan });
     }
 
     // Sampling helper using MongoDB aggregation $sample
-    const sampleTier = async (diffCondition: any, count: number, excludeIds: any[]) => {
+    const sampleTier = async (match: Record<string, unknown>, diffCondition: unknown, count: number) => {
       if (count <= 0) return [];
-      const tierMatch: Record<string, any> = { ...baseMatch, difficulty: diffCondition };
-      if (excludeIds.length > 0) {
-        // String + ObjectId forms, so retries skip rows already picked.
-        tierMatch._id = { $nin: questionIdVariants(excludeIds) };
-      }
+      const tierMatch: Record<string, unknown> = { ...match, difficulty: diffCondition };
       // Teacher-safe filtering happens after retrieval. Sampling only exactly
       // `count` records could therefore return 74/75 even when the database
       // contains more valid questions. Sample a bounded surplus and retry a
@@ -194,11 +225,15 @@ export async function POST(req: Request) {
       const seen = new Set<string>();
       for (let attempt = 0; attempt < 3 && safe.length < count; attempt += 1) {
         const needed = count - safe.length;
+        if (seen.size) {
+          // String + ObjectId forms, so retries skip rows already picked.
+          tierMatch._id = { $nin: questionIdVariants([...seen]) };
+        }
         const pipeline = [
           { $match: tierMatch },
           { $sample: { size: Math.min(240, Math.max(needed * 3, 20)) } },
         ];
-        const sampled = await questionsCol.aggregate(pipeline).toArray();
+        const sampled = await questionsCol.aggregate(pipeline, { maxTimeMS: QUERY_TIME_LIMIT_MS }).toArray();
         const safeSample = await keepTeacherSafeQuestions(db, sampled);
         safeSample.forEach((doc) => {
           const id = String(doc._id || doc.id);
@@ -211,39 +246,39 @@ export async function POST(req: Request) {
       return safe;
     };
 
+    // Slices and levels never overlap (different subject, format or tier), so
+    // everything is sampled in parallel and appended in plan order:
+    // subject → format → Easy → Moderate → Tough.
+    const sliceDocs = await Promise.all(slices.map((slice) =>
+      Promise.all(DIFFICULTY_LEVELS.map((level) => sampleTier(slice.match, { $in: levelTiers[level] }, slice.targets[level])))));
     const collectedIds = new Set<string>();
     const allQuestions: any[] = [];
-
-    // Levels match disjoint difficulty tiers, so they cannot pick the same
-    // question and can be sampled in parallel (~0.7 s each on wide scopes).
-    // Results are still appended in Easy → Moderate → Tough order.
-    const levelDocs = await Promise.all(DIFFICULTY_LEVELS.map((level) =>
-      sampleTier({ $in: levelTiers[level] }, levelTargets[level], [])));
-    for (const docs of levelDocs) {
-      docs.forEach((doc) => {
-        const idStr = String(doc._id || doc.id);
-        if (!collectedIds.has(idStr)) {
-          collectedIds.add(idStr);
-          allQuestions.push(doc);
-        }
-      });
+    for (const levelDocs of sliceDocs) {
+      for (const docs of levelDocs) {
+        docs.forEach((doc) => {
+          const idStr = String(doc._id || doc.id);
+          if (!collectedIds.has(idStr)) {
+            collectedIds.add(idStr);
+            allQuestions.push(doc);
+          }
+        });
+      }
     }
 
-    // Never backfill a missing difficulty with another level. A 100% Tough
-    // request must never contain Easy/Moderate records merely to hit the count.
+    // Never backfill a missing difficulty with another level, and never hand
+    // back fewer questions than asked: the teacher is told exactly which
+    // subject/level is short so Paper Studio can offer a split that fits.
     const deficit = totalCount - allQuestions.length;
-    if (deficit > 1) {
-      // Tell the teacher exactly which level is short so Paper Studio can
-      // offer a one-click split that fits, instead of a generic failure.
+    if (deficit > 0) {
       // If the count itself fails (e.g. maxTimeMS), still return the 422 with a
       // generic shortfall rather than turning it into a 500.
       const availability = await countAvailability().catch(() => null);
-      const details = !availability ? '' : DIFFICULTY_LEVELS
-        .filter((level) => availability.levels[level].available < availability.levels[level].needed)
-        .map((level) => t('api.paper.shortfallLevel', {
-          label: t(`paper.difficulty.label.${level}`),
-          available: availability.levels[level].available,
-          needed: availability.levels[level].needed,
+      const details = !availability ? '' : availability.slices
+        .filter((row) => row.available < row.needed)
+        .map((row) => t('api.paper.shortfallLevel', {
+          label: [row.subject, row.format !== 'all' && slices.some((slice) => slice.subject === row.subject && slice.format !== row.format) ? row.format : '', t(`paper.difficulty.label.${row.level}`)].filter(Boolean).join(' '),
+          available: row.available,
+          needed: row.needed,
         }))
         .join(', ');
       return NextResponse.json({
@@ -267,15 +302,21 @@ export async function POST(req: Request) {
       success: true,
       totalGenerated: formattedQuestions.length,
       requestedCount: totalCount,
-      partial: deficit === 1,
-      warning: deficit === 1 ? `One matching question is not available for the exact difficulty split. ${formattedQuestions.length} matching questions are ready for review.` : undefined,
       available: formattedQuestions.length,
+      plan: effectivePlan,
       questions: formattedQuestions,
     });
   } catch (error: any) {
+    // A query that hits the time limit (e.g. a format filter that cannot use
+    // an index over a full syllabus) returns a clear, retryable message
+    // instead of a 500 that leaves Paper Studio in a broken state.
+    if (error?.code === 50 || error?.codeName === 'MaxTimeMSExpired') {
+      return NextResponse.json({ success: false, error: t('api.paper.timeout') }, { status: 503 });
+    }
     console.error('Paper Generation Error:', error);
+    // Raw driver/Mongo messages stay in the server log, not in the response.
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to generate question paper' },
+      { success: false, error: t('api.paper.failed') },
       { status: 500 }
     );
   }

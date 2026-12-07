@@ -60,7 +60,9 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
   const [yearsList, setYearsList] = useState<number[]>([]);
   const [difficultiesList, setDifficultiesList] = useState<{ value: string; label: string }[]>([]);
   const [languagesList, setLanguagesList] = useState<{ value: string; label: string }[]>([]);
-  const [totalDbCount, setTotalDbCount] = useState<number>(527562);
+  // 0 until the tenant's real total loads; a hard-coded 527,562 used to flash
+  // first and then jump to the live figure.
+  const [totalDbCount, setTotalDbCount] = useState<number>(0);
   const [filtersLoading, setFiltersLoading] = useState<boolean>(true);
 
   // Active Filter Controls (All cleanly managed in the Sidebar)
@@ -392,7 +394,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           </div>
           <div className="live-db-pill" title="Live MongoDB production connection">
             <span className="live-dot"></span>
-            <span>{totalDbCount.toLocaleString()} Total Questions Live</span>
+            <span>{totalDbCount ? totalDbCount.toLocaleString() : '…'} Total Questions Live</span>
           </div>
         </div>
 

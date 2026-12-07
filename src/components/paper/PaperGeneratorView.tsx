@@ -111,7 +111,8 @@ const EXAM_CLASS_VALUE: Record<CompetitiveExam, string> = {
 const COMPETITIVE_FORMATS: Record<CompetitiveExam, QuestionType[]> = {
   'JEE Main': ['all', 'mcq', 'numerical'],
   'JEE Advanced': ['all', 'mcq', 'numerical'],
-  NEET: ['all', 'mcq'],
+  // NEET papers are MCQ-only; offering "Mix" only invited numericals.
+  NEET: ['mcq'],
 };
 
 const difficultyBand = (difficulty: QuestionItem['difficulty'], pyqMode = false) => {
@@ -139,12 +140,13 @@ export default function PaperGeneratorView({
   tenant,
 }: PaperGeneratorViewProps) {
   const [studioSource, setStudioSource] = useState<'bank' | 'ai'>('bank');
-  const [bankDataset, setBankDataset] = useState<BankDataset>('all');
+  // Core EN/HI is the reviewed bank; "All datasets" also mixes the lower-
+  // quality third dataset, so it is opt-in rather than the default.
+  const [bankDataset, setBankDataset] = useState<BankDataset>('core_en_hi');
   // Active Studio Tab: editor | preview (student paper) | solutions (teacher key)
   const [studioTab, setStudioTab] = useState<'editor' | 'preview' | 'solutions'>('editor');
   const [builderMode, setBuilderMode] = useState<'configure' | 'edit'>('configure');
   const [builderStep, setBuilderStep] = useState<1 | 2 | 3>(1);
-  const [resetArmed, setResetArmed] = useState(false);
 
   // A blueprint starts with the assessment rule, not a loose collection of
   // fields. Competitive patterns lock their delivery rules; school tests keep
@@ -199,8 +201,9 @@ export default function PaperGeneratorView({
   const [watermarkText, setWatermarkText] = useState<string>(tenant.portalName);
   const [showWatermark, setShowWatermark] = useState(true);
   const [paperBrandSaving, setPaperBrandSaving] = useState(false);
-  const [marksPerQuestion, setMarksPerQuestion] = useState<number>(4);
-  const [negativeMarks, setNegativeMarks] = useState<number>(1);
+  // The studio opens on a school paper, so start with the school marking.
+  const [marksPerQuestion, setMarksPerQuestion] = useState<number>(1);
+  const [negativeMarks, setNegativeMarks] = useState<number>(0);
   const [selectedLang, setSelectedLang] = useState<'en' | 'hi'>('en');
   const [switchingLang, setSwitchingLang] = useState(false);
   const [pyqOnly, setPyqOnly] = useState<boolean>(false);
@@ -335,14 +338,16 @@ export default function PaperGeneratorView({
       const fullSummary = competitiveExam === 'JEE Advanced'
         ? `JEE Advanced full syllabus: 3 hours. PCM is selected by default; tailor the subject scope if required.`
         : `${competitiveExam} full syllabus: 3 hours and the official pattern are fixed.`;
-      const fullFormats: QuestionType[] = competitiveExam === 'NEET' ? ['mcq'] : competitiveExam === 'JEE Main' ? ['all'] : COMPETITIVE_FORMATS[competitiveExam];
+      const fullFormats: QuestionType[] = competitiveExam === 'NEET' ? ['mcq'] : competitiveExam === 'JEE Main' ? ['all', 'mcq'] : COMPETITIVE_FORMATS[competitiveExam];
       return { locked: true, duration: '180 Mins', count: fullCount, formats: fullFormats, summary: fullSummary };
     }
     if (assessmentType === 'chapter') {
       const chapterCount = competitiveExam === 'NEET'
         ? (selectedSubject === 'Biology' ? 90 : 45)
         : competitiveExam === 'JEE Advanced' ? 18 : 25;
-      return { locked: true, duration: '60 Mins', count: chapterCount, formats: COMPETITIVE_FORMATS[competitiveExam], summary: `${competitiveExam} chapter test rules are locked to the selected subject.` };
+      // Chapter tests start from the exam's usual size but stay editable, so
+      // a 20-question NEET chapter drill is possible. Format stays exam-valid.
+      return { locked: false, defaultsOnly: true, duration: '60 Mins', count: chapterCount, formats: COMPETITIVE_FORMATS[competitiveExam], summary: t('paper.rules.chapterEditable', { exam: competitiveExam }) };
     }
     const minutes = competitiveExam === 'JEE Advanced'
       ? 180
@@ -458,14 +463,29 @@ export default function PaperGeneratorView({
     }
   };
 
+  // Locked rules are re-applied whenever they change. Chapter-test defaults
+  // are applied once per exam/subject, then the teacher may edit them.
+  const appliedRuleDefaultsRef = useRef('');
   useEffect(() => {
-    if (!assessmentRule.locked) return;
+    if (assessmentRule.formats && !assessmentRule.formats.includes(questionType)) setQuestionType(assessmentRule.formats[0]);
+    if (!assessmentRule.locked) {
+      const defaultsKey = `${competitiveExam}|${assessmentType}|${selectedSubject}`;
+      if (!('defaultsOnly' in assessmentRule && assessmentRule.defaultsOnly) || appliedRuleDefaultsRef.current === defaultsKey) return;
+      appliedRuleDefaultsRef.current = defaultsKey;
+    }
     if (assessmentRule.duration) setTimeAllowed(assessmentRule.duration);
     if (assessmentRule.count) setTotalQuestions(assessmentRule.count);
-    if (assessmentRule.formats && !assessmentRule.formats.includes(questionType)) setQuestionType(assessmentRule.formats[0]);
-  }, [assessmentRule, questionType]);
+  }, [assessmentRule, assessmentType, competitiveExam, questionType, selectedSubject]);
+
+  // Default marking per target: competitive objective papers use +4/−1;
+  // school papers default to 1 mark and no negative marking.
+  const applyTargetMarking = (target: AssessmentTarget) => {
+    setMarksPerQuestion(target === 'school' ? 1 : 4);
+    setNegativeMarks(target === 'school' ? 0 : 1);
+  };
 
   const selectCompetitiveExam = (exam: CompetitiveExam) => {
+    if (assessmentTarget !== 'competitive') applyTargetMarking('competitive');
     setAssessmentTarget('competitive');
     setCompetitiveExam(exam);
     setSelectedClass(EXAM_CLASS_VALUE[exam]);
@@ -480,6 +500,7 @@ export default function PaperGeneratorView({
   };
 
   const selectSchoolTarget = () => {
+    if (assessmentTarget !== 'school') applyTargetMarking('school');
     setAssessmentTarget('school');
     if (['NEET', 'JM', 'JA', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(selectedClass)) {
       const fallbackClass = availableClasses.find((item) => !['NEET', 'JM', 'JA', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(item)) || classesList[0] || 'Class 12';
@@ -589,6 +610,8 @@ export default function PaperGeneratorView({
 
   // Editing single question state via EditTaggingModal
   const [replacementIndex, setReplacementIndex] = useState<number | null>(null);
+  // Difficulty filter for the Replace picker ('all' | Easy 0–1 | Moderate 2 | Tough 3–4).
+  const [replaceBand, setReplaceBand] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
   const [openSolutions, setOpenSolutions] = useState<Record<string | number, boolean>>({});
 
   // A saved-paper lookup is deliberately separate from the question picker:
@@ -726,90 +749,60 @@ export default function PaperGeneratorView({
   const visibleTopics = useMemo(() => chapterSearch.trim() || showAllTopics ? filteredTopics : filteredTopics.slice(0, 18), [chapterSearch, filteredTopics, showAllTopics]);
   const noChapterDataForSubject = !taxonomyLoading && !taxonomyError && Boolean(pickerSubject) && availableTopics.length === 0;
 
-  // Apply Blueprint Presets
+  // Apply Blueprint Presets. Each preset fully defines the paper (target,
+  // exam/board, class, test type, subjects, format, count, duration, marking
+  // and split) and clears any earlier chapter scope, so the result never
+  // depends on what was selected before.
+  type PresetSpec = {
+    target: AssessmentTarget;
+    exam?: CompetitiveExam;
+    className: string;
+    type: AssessmentType;
+    subjects: string[];
+    format: QuestionType;
+    count: number;
+    duration: string;
+    marks: number;
+    negative: number;
+    split: [number, number, number];
+    title: string;
+  };
+  const PRESETS: Record<BlueprintPreset, PresetSpec> = {
+    balanced: { target: 'school', className: 'Class 10', type: 'chapter', subjects: ['Science'], format: 'all', count: 25, duration: '60 Mins', marks: 1, negative: 0, split: [30, 50, 20], title: 'Science Balanced Assessment' },
+    foundation: { target: 'school', className: 'Class 9', type: 'chapter', subjects: ['Science'], format: 'mcq', count: 20, duration: '45 Mins', marks: 1, negative: 0, split: [60, 40, 0], title: 'Science Foundation Concept Test' },
+    cbse: { target: 'school', className: 'Class 12', type: 'full', subjects: ['Physics'], format: 'all', count: 35, duration: '180 Mins', marks: 3, negative: 0, split: [45, 45, 10], title: 'CBSE Board Pattern Mock - Physics' },
+    jee_main: { target: 'competitive', exam: 'JEE Main', className: EXAM_CLASS_VALUE['JEE Main'], type: 'full', subjects: ['Physics', 'Chemistry', 'Mathematics'], format: 'all', count: 75, duration: '180 Mins', marks: 4, negative: 1, split: [25, 50, 25], title: 'JEE Main Full Mock Test' },
+    neet: { target: 'competitive', exam: 'NEET', className: EXAM_CLASS_VALUE.NEET, type: 'full', subjects: ['Physics', 'Chemistry', 'Biology'], format: 'mcq', count: 180, duration: '180 Mins', marks: 4, negative: 1, split: [40, 45, 15], title: 'NEET Full Mock Test' },
+    advanced: { target: 'competitive', exam: 'JEE Advanced', className: EXAM_CLASS_VALUE['JEE Advanced'], type: 'chapter', subjects: ['Physics'], format: 'mcq', count: 18, duration: '60 Mins', marks: 4, negative: 2, split: [15, 45, 40], title: 'JEE Advanced Ranker Test - Physics' },
+  };
   const applyPreset = (preset: BlueprintPreset) => {
-    if (preset === 'balanced') {
-      setAssessmentTarget('school');
-      setAssessmentType('chapter');
-      setTotalQuestions(25);
-      setTimeAllowed('60 Mins');
-      setMarksPerQuestion(4);
-      setNegativeMarks(1);
-      setEasyPct(30);
-      setMedPct(50);
-      setHardPct(20);
-      setExamTitle(`${selectedSubject} Balanced Assessment`);
-    } else if (preset === 'foundation') {
-      setAssessmentTarget('school');
-      setAssessmentType('chapter');
-      setTotalQuestions(20);
-      setTimeAllowed('45 Mins');
-      setMarksPerQuestion(3);
-      setNegativeMarks(0);
-      setEasyPct(60);
-      setMedPct(40);
-      setHardPct(0);
-      setExamTitle(`${selectedSubject} Foundation Concept Test`);
-    } else if (preset === 'advanced') {
-      setAssessmentTarget('competitive');
-      setCompetitiveExam('JEE Advanced');
-      setSelectedClass(EXAM_CLASS_VALUE['JEE Advanced']);
-      setAssessmentType('chapter');
-      setTotalQuestions(30);
-      setTimeAllowed('90 Mins');
-      setMarksPerQuestion(4);
-      setNegativeMarks(2);
-      setEasyPct(15);
-      setMedPct(45);
-      setHardPct(40);
-      setExamTitle(`${selectedSubject} Advanced Ranker Test`);
-    } else if (preset === 'jee_main') {
-      setAssessmentTarget('competitive');
-      setCompetitiveExam('JEE Main');
-      setSelectedClass(EXAM_CLASS_VALUE['JEE Main']);
-      setAssessmentType('chapter');
-      setTotalQuestions(25);
-      setTimeAllowed('60 Mins');
-      setMarksPerQuestion(4);
-      setNegativeMarks(1);
-      setEasyPct(25);
-      setMedPct(50);
-      setHardPct(25);
-      setExamTitle(`JEE Main Pattern Assessment - ${selectedSubject}`);
-    } else if (preset === 'neet') {
-      setAssessmentTarget('competitive');
-      setCompetitiveExam('NEET');
-      setSelectedClass(EXAM_CLASS_VALUE.NEET);
-      setAssessmentType('chapter');
-      setTotalQuestions(45);
-      setTimeAllowed('45 Mins');
-      setMarksPerQuestion(4);
-      setNegativeMarks(1);
-      setEasyPct(40);
-      setMedPct(45);
-      setHardPct(15);
-      setExamTitle(`NEET Pattern Drill Mock - ${selectedSubject}`);
-    } else if (preset === 'cbse') {
-      setAssessmentTarget('school');
-      setSelectedBoard('CBSE');
-      setSelectedClass('Class 12');
-      setAssessmentType('full');
-      setSelectedSubjects(['Physics']);
-      setSelectedSubject('Physics');
-      setPickerSubject('Physics');
-      setTopicSelections([]);
-      setQuestionType('all');
-      setTotalQuestions(35);
-      setTimeAllowed('180 Mins');
-      setMarksPerQuestion(3);
-      setNegativeMarks(0);
-      setEasyPct(45);
-      setMedPct(45);
-      setHardPct(10);
-      setExamTitle('CBSE Board Pattern Mock - Physics');
-    }
+    const spec = PRESETS[preset];
+    setAssessmentTarget(spec.target);
+    if (spec.exam) setCompetitiveExam(spec.exam);
+    if (spec.target === 'school') setSelectedBoard('CBSE');
+    setSelectedClass(spec.className);
+    setAssessmentType(spec.type);
+    // The teacher (via the preset) chose these subjects; a taxonomy refresh
+    // must not replace them.
+    hasSubjectSelectionBeenEditedRef.current = true;
+    setSelectedSubjects(spec.subjects);
+    setSelectedSubject(spec.subjects[0]);
+    setPickerSubject(spec.subjects[0]);
+    setTopicSelections([]);
+    setPreviewTopic('');
+    setPreviewSelectedScope(false);
+    setTopicPreviewQuestions([]);
+    setQuestionType(spec.format);
+    setTotalQuestions(spec.count);
+    setTimeAllowed(spec.duration);
+    setMarksPerQuestion(spec.marks);
+    setNegativeMarks(spec.negative);
+    setEasyPct(spec.split[0]);
+    setMedPct(spec.split[1]);
+    setHardPct(spec.split[2]);
+    setExamTitle(spec.title);
     setSelectedPreset(preset);
-    showToast(`Loaded ${preset.toUpperCase()} blueprint pattern.`);
+    showToast(t('paper.preset.loaded'));
   };
 
   const handleToggleTopic = (topicName: string) => {
@@ -1013,6 +1006,12 @@ export default function PaperGeneratorView({
     const currentQuestion = paperQuestions[index];
     if (!currentQuestion) return;
     const chapter = currentQuestion.topic || selectedTopics[0] || '';
+    // Start the replacement list on the same difficulty band, so swapping a
+    // Tough question offers Tough candidates first.
+    const tier = Number(currentQuestion.difficulty);
+    setReplaceBand(!Number.isFinite(tier) ? 'all'
+      : pyqOnly ? (tier === 0 ? 'easy' : tier === 1 ? 'medium' : 'hard')
+        : tier <= 1 ? 'easy' : tier === 2 ? 'medium' : 'hard');
     setReplacementIndex(index);
     setBuilderMode('configure');
     setBuilderStep(2);
@@ -1071,13 +1070,15 @@ export default function PaperGeneratorView({
       const response = await fetch('/api/paper/generate', {
         method: 'POST', headers, credentials: 'include',
         body: JSON.stringify({
-          class_std: selectedClass, subject: pickerSubject, subjects: selectedSubjects,
+          // Only the previewed chapters' subjects: sending every paper subject
+          // made the server fill other subjects from their whole pools.
+          class_std: selectedClass, subject: pickerSubject, subjects: [...new Set(activePreviewScopes.map((scope) => scope.subject))],
           topics: activePreviewScopes.map((scope) => scope.topic),
           scopes: activePreviewScopes,
           totalQuestions: remaining, lang: selectedLang,
           difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct },
           dataset: bankDataset, hasImageOnly, pyqOnly, questionType, marksPerQuestion, negativeMarks,
-          assessmentTarget, assessmentType, competitiveExam,
+          assessmentTarget, assessmentType, competitiveExam: isCompetitive ? competitiveExam : undefined,
           enforceAssessmentRule: false,
         }),
       });
@@ -1130,12 +1131,24 @@ export default function PaperGeneratorView({
       if (isCompetitive && ['JEE Main', 'NEET'].includes(competitiveExam)) queryParams.max_difficulty = '3';
       if (append && previewNextCursor) queryParams.cursor = previewNextCursor;
       if (questionType !== 'all') queryParams.question_type = questionType;
-      const query = new URLSearchParams(queryParams);
-      activePreviewScopes.forEach((scope) => query.append('scope', `${scope.subject}::${scope.topic}`));
-      const response = await fetch(`/api/questions?${query}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      if (replacementIndex !== null && replaceBand !== 'all') {
+        // Same tiers the generator uses: PYQ 0/1/2, JEE Main & NEET stop at
+        // Tier 3, everything else Tough = 3–4.
+        const toughTiers = isCompetitive && ['JEE Main', 'NEET'].includes(competitiveExam) ? '3' : '3,4';
+        queryParams.difficulty = pyqOnly
+          ? (replaceBand === 'easy' ? '0' : replaceBand === 'medium' ? '1' : '2')
+          : (replaceBand === 'easy' ? '0,1' : replaceBand === 'medium' ? '2' : toughTiers);
+      }
+      // POST, not GET: a full-syllabus scope (185 chapters) made the query
+      // string too long and the server answered 414 "URI Too Long".
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const response = await fetch('/api/questions', {
+        method: 'POST',
+        headers,
         credentials: 'include',
         signal: controller.signal,
+        body: JSON.stringify({ ...queryParams, scope: activePreviewScopes.map((scope) => `${scope.subject}::${scope.topic}`) }),
       });
       if (controller.signal.aborted) return;
       const data = await response.json();
@@ -1164,7 +1177,7 @@ export default function PaperGeneratorView({
     void loadTopicPreview();
   // Topic selection is explicit; this fetch is intentionally scoped to its latest selection.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePreviewScopeKey, bankDataset, competitiveExam, isCombinedPreview, isCompetitive, selectedClass, selectedLang, questionType]);
+  }, [activePreviewScopeKey, bankDataset, competitiveExam, isCombinedPreview, isCompetitive, selectedClass, selectedLang, questionType, replaceBand, replacementIndex]);
 
   // One request body for both the availability preview and real generation, so
   // the counts shown to the teacher describe exactly what Generate will sample.
@@ -1172,7 +1185,9 @@ export default function PaperGeneratorView({
   const bankGenerateBody = useMemo(() => ({
     class_std: selectedClass,
     dataset: bankDataset,
-    subject: selectedSubject,
+    // The server builds the per-subject plan from `subjects`; `subject` is
+    // only the single-subject fallback.
+    subject: selectedSubjects.length <= 1 ? selectedSubject : undefined,
     subjects: selectedSubjects,
     topics: selectedTopics,
     scopes: topicSelections,
@@ -1186,8 +1201,10 @@ export default function PaperGeneratorView({
     negativeMarks,
     assessmentTarget,
     assessmentType,
-    competitiveExam,
-  }), [assessmentTarget, assessmentType, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
+    // Only competitive papers have an exam; school requests used to carry a
+    // stale "JEE Main" here.
+    competitiveExam: isCompetitive ? competitiveExam : undefined,
+  }), [isCompetitive, assessmentTarget, assessmentType, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
 
   // Per-level availability for the Balance step. Debounced because the
   // teacher types percentages digit by digit.
@@ -1491,8 +1508,10 @@ export default function PaperGeneratorView({
       id: paperId,
       title: examTitle,
       instituteName,
-      class_std: selectedClass,
-      subject: selectedSubject,
+      class_std: paperClassLabel,
+      subject: paperSubjectLabel,
+      // Which bank the questions came from, shown on the saved-paper card.
+      dataset: bankDataset,
       timeAllowed,
       totalMarks: paperQuestions.reduce((s, q) => s + (Number(q.marks) || 4), 0),
       totalQuestions: paperQuestions.length,
@@ -1572,22 +1591,54 @@ export default function PaperGeneratorView({
     }, 400);
   };
 
-  // Clear Paper and Reset
+  // Clear Paper and Reset. "New paper" means a clean blueprint too: a stale
+  // chapter scope or format from the previous paper silently changed the next
+  // one. Institute branding and the chosen dataset/language are kept because
+  // they belong to the teacher, not to a single paper.
   const handleResetPaper = () => {
-    if (!resetArmed) {
-      setResetArmed(true);
-      showToast('Click “New Paper” once more to clear this draft.');
-      window.setTimeout(() => setResetArmed(false), 5000);
-      return;
-    }
+    // A native confirm cannot time out or be lost to a re-render, unlike the
+    // old "click again within 5 s" toggle.
+    if (!window.confirm(t('paper.reset.confirm'))) return;
     setPaperQuestions([]);
     setActivePaperId(null);
     setActivePaperCreatedAt(null);
     setQuestionUsage({});
+    setReplacementIndex(null);
+    setGenerationError(null);
+    setTierAvailability(null);
+    // Blueprint
+    hasSubjectSelectionBeenEditedRef.current = false;
+    appliedRuleDefaultsRef.current = '';
+    setSelectedPreset('');
+    setAssessmentTarget('school');
+    setSelectedBoard('CBSE');
+    setAssessmentType('chapter');
+    setCompetitiveExam('JEE Main');
+    setSelectedClass(classesList[0] || 'Class 12');
+    setSelectedSubjects([subjectsList[0] || 'Physics']);
+    setSelectedSubject(subjectsList[0] || 'Physics');
+    setPickerSubject(subjectsList[0] || 'Physics');
+    setTotalQuestions(25);
+    setTimeAllowed('60 Mins');
+    setExamTitle('Comprehensive Assessment Test 2026');
+    setMarksPerQuestion(1);
+    setNegativeMarks(0);
+    setQuestionType('all');
+    setPyqOnly(false);
+    setHasImageOnly(false);
+    // Scope and balance
+    setTopicSelections([]);
+    setPreviewTopic('');
+    setPreviewSelectedScope(false);
+    setTopicPreviewQuestions([]);
+    setCheckedPreviewIds([]);
+    setEasyPct(30);
+    setMedPct(50);
+    setHardPct(20);
+    setStudioTab('editor');
     setBuilderMode('configure');
     setBuilderStep(1);
-    setResetArmed(false);
-    showToast('Paper cleared. Ready to generate a new paper.');
+    showToast(t('paper.reset.done'));
   };
 
   // Helpers for badge rendering
@@ -1623,8 +1674,10 @@ export default function PaperGeneratorView({
     const id = String(question._id || question.id || '');
     return Boolean((questionUsage[id] || questionUsage[String(question.id)] || []).length);
   }).length;
-  const paperSubjectLabel = selectedSubjects.join(' + ');
-  const printableSubjectLabel = isCompetitive ? competitiveExam : paperSubjectLabel;
+  const paperSubjectLabel = (selectedSubjects.length ? selectedSubjects : [selectedSubject]).filter(Boolean).join(' + ');
+  // Multi-subject papers name every subject, never just the first one.
+  const printableSubjectLabel = isCompetitive ? `${competitiveExam} · ${paperSubjectLabel}` : paperSubjectLabel;
+  const paperClassLabel = isCompetitive ? competitiveExam : selectedClass;
 
   const currentMetadata: PaperMetadata = {
     title: examTitle,
@@ -1760,7 +1813,7 @@ export default function PaperGeneratorView({
                 title="Start a new paper"
               >
                 <RotateCcw size={12} />
-                <span>{resetArmed ? 'Confirm clear' : 'New Paper'}</span>
+                <span>New Paper</span>
               </button>
               {studioFocusMode && (
                 <button
@@ -1793,12 +1846,7 @@ export default function PaperGeneratorView({
             <label className="presets-bar-label" htmlFor="paper-preset">1-click preset</label>
             <select id="paper-preset" className="wizard-select preset-select" value={selectedPreset} onChange={(event) => { const preset = event.target.value as BlueprintPreset | ''; if (preset) applyPreset(preset); else setSelectedPreset(''); }}>
               <option value="" disabled>Choose a paper pattern…</option>
-              <option value="balanced">⚡ Balanced — 25 Qs · 60 min</option>
-              <option value="jee_main">🎯 JEE Main — 25 Qs · +4/−1</option>
-              <option value="neet">🩺 NEET Mock — 45 Qs</option>
-              <option value="cbse">📖 CBSE Board — 35 Qs</option>
-              <option value="foundation">🌱 Foundation — 20 Qs</option>
-              <option value="advanced">🔥 Advanced — 30 Qs</option>
+              {(['balanced', 'jee_main', 'neet', 'cbse', 'foundation', 'advanced'] as const).map((preset) => <option key={preset} value={preset}>{t(`paper.preset.${preset}`)}</option>)}
             </select>
             {selectedPreset && <span className="preset-applied-status" role="status"><CheckCircle2 size={15} /> Applied — you can still customise the blueprint below.</span>}
           </div>
@@ -1831,6 +1879,9 @@ export default function PaperGeneratorView({
                       <option value="ICSE / ISC">ICSE / ISC</option>
                       <option value="State board">State board</option>
                     </select>
+                    {/* No question carries a board tag yet, so be explicit that
+                        non-CBSE boards share the NCERT pool. */}
+                    {selectedBoard !== 'CBSE' && <p className="board-content-note" role="note">{t('paper.board.ncertNote', { board: activeBoardName })}</p>}
                     {selectedBoard === 'State board' && <div className="state-board-picker" aria-label="Choose state board">
                       <label htmlFor="state-board">State board</label>
                       <select id="state-board" className="wizard-select" value={selectedStateBoard} onChange={(event) => setSelectedStateBoard(event.target.value)}>{stateBoards.map((board) => <option key={board} value={board}>{board}</option>)}</select>
@@ -2078,13 +2129,15 @@ export default function PaperGeneratorView({
                       <b>{t('paper.autoSelect.title')}</b>
                       <span>
                         {remainingSlots > 0
-                          ? t(assessmentType === 'chapter' ? 'paper.autoSelect.summary' : 'paper.autoSelect.summaryFull', { count: remainingSlots, chapters: topicSelections.length, easy: easyPct, medium: medPct, hard: hardPct })
+                          ? t(topicSelections.length > 0 ? 'paper.autoSelect.summary' : 'paper.autoSelect.summaryFull', { count: remainingSlots, chapters: topicSelections.length, easy: easyPct, medium: medPct, hard: hardPct })
                           : t('paper.autoSelect.full', { count: paperQuestions.length })}
                       </span>
                       <small>{t('paper.autoSelect.manualHint')}</small>
                     </div>
                     <div className="auto-select-actions">
-                      <button type="button" className="auto-select-primary" onClick={() => void handleGeneratePaper()} disabled={generating || !difficultyIsValid}>
+                      {/* Goes through Balance & build so the split and per-level
+                          availability are seen before questions are picked. */}
+                      <button type="button" className="auto-select-primary" onClick={() => (remainingSlots > 0 ? setBuilderStep(3) : void handleGeneratePaper())} disabled={generating}>
                         <Sparkles size={16} />
                         {generating ? t('paper.autoSelect.working') : remainingSlots > 0 ? t('paper.autoSelect.cta', { count: remainingSlots }) : t('paper.autoSelect.openPaper')}
                       </button>
@@ -2159,11 +2212,20 @@ export default function PaperGeneratorView({
                           stays only as a per-chapter shortcut. */}
                       {replacementIndex === null && hasPreviewScope && !isCombinedPreview && <button type="button" className="fill-topic-preview" onClick={() => void handleFillFromPreviewTopic()} disabled={generating || paperQuestions.length >= totalQuestions}>{generating ? 'Adding…' : `Add chapter · ${Math.max(0, totalQuestions - paperQuestions.length)} slots`}</button>}
                       {replacementIndex === null && hasPreviewScope && <button type="button" className="remove-topic-preview" onClick={handleRemovePreviewTopicQuestions}>Remove {isCombinedPreview ? 'selected scope' : 'chapter'}{previewTopicQuestionCount ? ` (${previewTopicQuestionCount})` : ''}</button>}
+                      {replacementIndex !== null && <label className="replace-band-filter">
+                        <span>{t('paper.replace.difficulty')}</span>
+                        <select value={replaceBand} onChange={(event) => setReplaceBand(event.target.value as typeof replaceBand)}>
+                          <option value="all">{t('paper.replace.any')}</option>
+                          <option value="easy">{t('paper.difficulty.label.easy')}</option>
+                          <option value="medium">{t('paper.difficulty.label.medium')}</option>
+                          <option value="hard">{t('paper.difficulty.label.hard')}</option>
+                        </select>
+                      </label>}
                       {replacementIndex !== null && <button type="button" className="fill-topic-preview" onClick={() => { setReplacementIndex(null); setBuilderMode('edit'); setStudioTab('editor'); }}>Cancel replace</button>}
                       {hasPreviewScope && replacementIndex === null && <button type="button" onClick={() => { setPreviewTopic(''); setPreviewSelectedScope(false); }}>Close</button>}
                     </div>
                   </div>
-                  {!hasPreviewScope ? noChapterDataForSubject ? <div className="topic-picker-empty"><Filter size={22}/><b>Data not found</b><span>No chapters with usable questions are available for {pickerSubject}. Edit Blueprint to choose another class, language or subject.</span><button type="button" className="empty-state-action" onClick={() => setBuilderStep(1)}>Edit Blueprint</button></div> : <div className="topic-picker-empty"><BookOpen size={22}/><b>{replacementIndex !== null ? 'Choose a chapter for the replacement' : 'Select a chapter to start'}</b><span>Choose a subject, then a chapter. Use “View selected questions” to inspect all selected chapters together.</span></div> : previewLoading ? <div className="topic-picker-empty"><RefreshCw size={20} className="spin-icon"/><b>Loading scope questions</b><span>Fetching the matching {selectedLang === 'hi' ? 'Hindi' : 'English'} records.</span></div> : topicPreviewQuestions.length === 0 ? <div className="topic-picker-empty"><Filter size={22}/><b>Data not found</b><span>{isCombinedPreview ? 'No questions match the selected chapters, language or question format.' : 'No questions match this chapter, language or question format.'} Change a filter or select another chapter.</span></div> : <><div className="topic-preview-list">{topicPreviewQuestions.map((question, index) => {
+                  {!hasPreviewScope ? noChapterDataForSubject ? <div className="topic-picker-empty"><Filter size={22}/><b>Data not found</b><span>No chapters with usable questions are available for {pickerSubject}. Edit Blueprint to choose another class, language or subject.</span><button type="button" className="empty-state-action" onClick={() => setBuilderStep(1)}>Edit Blueprint</button></div> : <div className="topic-picker-empty"><BookOpen size={22}/><b>{replacementIndex !== null ? 'Choose a chapter for the replacement' : 'Select a chapter to start'}</b><span>Choose a subject, then a chapter. Use “View selected questions” to inspect all selected chapters together.</span></div> : previewLoading ? <div className="topic-picker-empty"><RefreshCw size={20} className="spin-icon"/><b>Loading scope questions</b><span>Fetching the matching {selectedLang === 'hi' ? 'Hindi' : 'English'} records.</span></div> : topicPreviewQuestions.length === 0 ? <div className="topic-picker-empty"><Filter size={22}/><b>Data not found</b><span>{isCombinedPreview ? 'No questions match the selected chapters, language or question format.' : 'No questions match this chapter, language or question format.'} Change a filter or select another chapter.</span></div> : <><div className="topic-preview-list">{/* Replace mode hides questions already on the paper: they can never be a replacement. */}{(replacementIndex !== null ? topicPreviewQuestions.filter((candidate) => !paperQuestions.some((item) => String(item._id || item.id) === String(candidate._id || candidate.id))) : topicPreviewQuestions).map((question, index) => {
                     const questionKey = String(question._id || question.id);
                     const isAdded = paperQuestions.some(item => String(item._id || item.id) === questionKey);
                     const isChecked = checkedPreviewIds.includes(questionKey);
@@ -2524,7 +2586,7 @@ export default function PaperGeneratorView({
             <div className="summary-left">
               <span className="summary-title">{examTitle}</span>
               <span className="summary-meta">
-                {selectedClass} • {selectedSubject} • {timeAllowed}
+                {paperClassLabel} • {paperSubjectLabel} • {timeAllowed}
               </span>
             </div>
 
@@ -2885,7 +2947,7 @@ export default function PaperGeneratorView({
       )}
 
       {examCreatorOpen && (
-        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: selectedClass, subject: selectedSubject, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions }} onClose={() => setExamCreatorOpen(false)} showToast={showToast} />
+        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: paperClassLabel, subject: paperSubjectLabel, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions }} onClose={() => setExamCreatorOpen(false)} showToast={showToast} />
       )}
     </div>
   );

@@ -7,6 +7,31 @@ import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
 
 export async function GET(req: Request) {
+  return listQuestions(req, new URL(req.url).searchParams);
+}
+
+/**
+ * Same query as GET, with the parameters in a JSON body. Paper Studio uses it
+ * because a full-syllabus scope (185 chapter params) exceeded the URL length
+ * limit and failed with HTTP 414.
+ */
+export async function POST(req: Request) {
+  const body = await req.json().catch(() => null);
+  const params = new URLSearchParams();
+  if (body && typeof body === 'object') {
+    for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+      // Only scalar values: everything below expects plain strings. Arrays are
+      // capped (a full syllabus is ~185 chapters) so the body cannot build a
+      // giant $or.
+      for (const item of (Array.isArray(value) ? value : [value]).slice(0, 400)) {
+        if (typeof item === 'string' || typeof item === 'number') params.append(key, String(item));
+      }
+    }
+  }
+  return listQuestions(req, params);
+}
+
+async function listQuestions(req: Request, searchParams: URLSearchParams) {
   try {
     // 1. Strict Token Verification: Block unauthenticated scraping/direct access
     const authUser = extractAndVerifyToken(req);
@@ -20,7 +45,6 @@ export async function GET(req: Request) {
       );
     }
 
-    const { searchParams } = new URL(req.url);
 
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     // This endpoint is intentionally bounded. A list request must never turn
@@ -88,8 +112,13 @@ export async function GET(req: Request) {
     } else if (sub_topic && sub_topic !== 'all') {
       query.sub_topic = sub_topic;
     }
-    if (difficulty && difficulty !== 'all') {
-      query.difficulty = difficulty;
+    if (difficulty && difficulty !== 'all' && difficulty.includes(',')) {
+      // A band such as "0,1" (Easy) for the Replace picker's difficulty filter.
+      const tiers = difficulty.split(',').map((tier) => tier.trim()).filter((tier) => /^[0-4]$/.test(tier));
+      query.difficulty = { $in: tiers.flatMap((tier) => [tier, Number(tier)]) };
+    } else if (difficulty && difficulty !== 'all') {
+      // Tiers are stored as strings in most banks and numbers in some.
+      query.difficulty = /^[0-4]$/.test(difficulty) ? { $in: [difficulty, Number(difficulty)] } : difficulty;
     } else if (Number.isInteger(max_difficulty) && max_difficulty >= 0 && max_difficulty <= 4) {
       query.difficulty = { $in: Array.from({ length: max_difficulty + 1 }, (_, tier) => [String(tier), tier]).flat() };
     }
