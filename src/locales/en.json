@@ -50,5 +50,7 @@
   "paper.savedCard.dataset": "Source: {dataset}",
   "api.paper.tooLarge": "This paper request is too large. Use at most 6 subjects, 400 chapters and 180 questions.",
   "api.paper.failed": "The paper could not be generated. Please try again.",
-  "api.paper.formatSwap": "{subject}: {count} {level} {from} question(s) were not available, so {count} {level} {to} question(s) were used instead."
+  "api.paper.formatSwap": "{subject}: {count} {level} {from} question(s) were not available, so {count} {level} {to} question(s) were used instead.",
+  "paper.print.sectionA": "Section A · Multiple choice (one correct answer)",
+  "paper.print.sectionB": "Section B · Numerical value (enter the answer)"
 }

@@ -63,6 +63,9 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
   // 0 until the tenant's real total loads; a hard-coded 527,562 used to flash
   // first and then jump to the live figure.
   const [totalDbCount, setTotalDbCount] = useState<number>(0);
+  // Paper Studio reports the size of the dataset tab it has active, so the
+  // header no longer shows the whole bank (3.3M) while Core EN/HI is in use.
+  const [studioDatasetCount, setStudioDatasetCount] = useState<number>(0);
   const [filtersLoading, setFiltersLoading] = useState<boolean>(true);
 
   // Active Filter Controls (All cleanly managed in the Sidebar)
@@ -100,6 +103,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
 
   // Paper Generator navigation. Saved paper payloads stay in MongoDB.
   const [activeNavTab, setActiveNavTab] = useState<PortalView>(initialTab);
+  const headerCount = activeNavTab === 'generator' && studioDatasetCount ? studioDatasetCount : totalDbCount;
   const [navCollapsed, setNavCollapsed] = useState(false);
 
   const questionFeedScope = [
@@ -394,7 +398,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           </div>
           <div className="live-db-pill" title="Live MongoDB production connection">
             <span className="live-dot"></span>
-            <span>{totalDbCount ? totalDbCount.toLocaleString() : '…'} Total Questions Live</span>
+            <span>{headerCount ? headerCount.toLocaleString() : '…'} Total Questions Live</span>
           </div>
         </div>
 
@@ -973,6 +977,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           onNavigateToBank={() => navigate('bank')}
           paperId={paperId}
           tenant={tenant}
+          onDatasetCountChange={setStudioDatasetCount}
         />
       )}
 

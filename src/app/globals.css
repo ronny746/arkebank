@@ -7191,3 +7191,6 @@ div.exam-list-card {
 
 /* Saved paper card: source dataset. */
 .paper-dataset-badge { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #EEF2FF; color: #3730A3; font-size: .68rem; font-weight: 700; }
+
+/* JEE Main pattern: Section A / B heading inside each subject on the printed paper. */
+.paper-pattern-section-heading { margin: 10px 0 6px; padding: 4px 0; border-bottom: 1px dashed #94A3B8; color: #1E293B; font-size: .78rem; font-weight: 800; letter-spacing: .02em; break-after: avoid; }

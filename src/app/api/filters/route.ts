@@ -97,13 +97,14 @@ export async function GET(req: Request) {
       // Only existence matters here. Full counts took 15–28 s each on the
       // unfiltered bank (the True/False check regex-scans every question);
       // a findOne stops at the first match and returns in milliseconds.
-      // On a timeout the format is listed anyway: offering a format is
-      // harmless, while blocking the whole taxonomy response is not.
+      // On a timeout (1 s) the format is listed anyway: offering a format is
+      // harmless, while blocking the whole taxonomy response is not. Strict
+      // numerical detection can need ~12 s to find a first match bank-wide.
       const typeAvailability = await Promise.all(
         QUESTION_TYPE_OPTIONS.filter((item) => item.id !== 'all').map(async (item) => ({
           id: item.id,
           exists: await questionsCol
-            .findOne(withQuestionType(typeScope, item.id), { projection: { _id: 1 }, maxTimeMS: 3000 })
+            .findOne(withQuestionType(typeScope, item.id), { projection: { _id: 1 }, maxTimeMS: 1000 })
             .then(Boolean)
             .catch(() => true),
         })),

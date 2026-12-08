@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { t } from '@/lib/i18n';
 import { QuestionItem, PaperMetadata } from '@/types/paper';
 import MathRenderer from '../MathRenderer';
 
@@ -60,6 +61,9 @@ export default function PaperPrintableDocument({
         const rightPriority = rightRank === -1 ? subjectOrder.length : rightRank;
         if (leftPriority !== rightPriority) return leftPriority - rightPriority;
         if (leftSubject !== rightSubject) return leftSubject.localeCompare(rightSubject);
+        // Inside a subject, Section A (MCQ) prints before Section B (numerical).
+        const sectionOrder = (left.question.section || '').localeCompare(right.question.section || '');
+        if (sectionOrder !== 0 && left.question.section && right.question.section) return sectionOrder;
         return left.originalIndex - right.originalIndex;
       })
       .map(({ question }) => question);
@@ -209,6 +213,8 @@ export default function PaperPrintableDocument({
           const configuredNegativeMark = Number(q.negative_marks);
           const qNeg = Number.isFinite(configuredNegativeMark) ? configuredNegativeMark : 1;
           const startsSubjectSection = hasMultipleSubjects && (idx === 0 || q.subject !== printableQuestions[idx - 1]?.subject);
+          const previous = printableQuestions[idx - 1];
+          const startsPatternSection = Boolean(q.section) && (idx === 0 || q.section !== previous?.section || q.subject !== previous?.subject);
 
           return (
             <React.Fragment key={`${q._id || q.id}-${idx}`}>
@@ -216,6 +222,11 @@ export default function PaperPrintableDocument({
                 <div className="paper-subject-section-heading" role="heading" aria-level={3}>
                   <span>Subject</span>
                   <strong>{q.subject}</strong>
+                </div>
+              )}
+              {startsPatternSection && (
+                <div className="paper-pattern-section-heading" role="heading" aria-level={4}>
+                  {t(q.section === 'B' ? 'paper.print.sectionB' : 'paper.print.sectionA')}
                 </div>
               )}
               <div className="paper-question-block">

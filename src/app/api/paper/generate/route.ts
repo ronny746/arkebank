@@ -149,7 +149,7 @@ export async function POST(req: Request) {
     // One slice per subject × format (e.g. JEE Main Physics MCQ 20, Physics
     // numerical 5). Each slice gets its own Easy/Moderate/Tough split, so the
     // difficulty mix holds inside every subject, not just across the paper.
-    type Slice = { subject: string; format: string; count: number; match: Record<string, unknown>; targets: Record<DifficultyLevel, number> };
+    type Slice = { subject: string; format: string; count: number; sectioned: boolean; match: Record<string, unknown>; targets: Record<DifficultyLevel, number> };
     const slices: Slice[] = effectivePlan.flatMap((entry) => {
       const subjectScopes = entry.subject ? exactScopes.filter((scope) => scope.subject === entry.subject) : exactScopes;
       return planSlices(entry, questionType).map(({ format, count }) => {
@@ -165,7 +165,7 @@ export async function POST(req: Request) {
           ];
         }
         const [easy, medium, hard] = allocateDifficultyTargets(count, [easyPct, medPct, hardPct]);
-        return { subject: entry.subject, format, count, match, targets: { easy, medium, hard } };
+        return { subject: entry.subject, format, count, sectioned: Boolean(entry.formats), match, targets: { easy, medium, hard } };
       });
     });
 
@@ -278,17 +278,20 @@ export async function POST(req: Request) {
 
     const collectedIds = new Set<string>();
     const allQuestions: any[] = [];
-    for (const levelDocs of sliceDocs) {
+    sliceDocs.forEach((levelDocs, sliceIndex) => {
+      const slice = slices[sliceIndex];
       for (const docs of levelDocs) {
         docs.forEach((doc) => {
           const idStr = String(doc._id || doc.id);
           if (!collectedIds.has(idStr)) {
             collectedIds.add(idStr);
-            allQuestions.push(doc);
+            // Pattern papers print as Section A (MCQ) / Section B (numerical)
+            // per subject. A gap filled from the MCQ slice lands in Section A.
+            allQuestions.push(slice?.sectioned ? { ...doc, section: slice.format === 'numerical' ? 'B' : 'A' } : doc);
           }
         });
       }
-    }
+    });
 
     // Never backfill a missing difficulty with another level, and never hand
     // back fewer questions than asked: the teacher is told exactly which

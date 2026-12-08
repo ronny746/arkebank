@@ -64,6 +64,8 @@ interface PaperGeneratorViewProps {
   onNavigateToBank: () => void;
   paperId?: string;
   tenant: TenantBrand;
+  /** Reports the question count of the active dataset tab (header counter). */
+  onDatasetCountChange?: (count: number) => void;
 }
 
 const dedupeQuestions = (questions: QuestionItem[]) => {
@@ -138,6 +140,7 @@ export default function PaperGeneratorView({
   onNavigateToBank,
   paperId,
   tenant,
+  onDatasetCountChange,
 }: PaperGeneratorViewProps) {
   const [studioSource, setStudioSource] = useState<'bank' | 'ai'>('bank');
   // Core EN/HI is the reviewed bank; "All datasets" also mixes the lower-
@@ -361,8 +364,10 @@ export default function PaperGeneratorView({
   // Board/theory papers should not imply a penalty that their pattern does not
   // prescribe. JEE Main and NEET objective questions use the standard +4/−1
   // scoring model; the field is therefore shown only for those patterns.
+  // JEE Advanced objective questions carry a penalty too (single-correct
+  // MCQ: +3 / −1), so it is no longer forced to 0.
   const supportsNegativeMarking = isCompetitive
-    && (competitiveExam === 'JEE Main' || competitiveExam === 'NEET')
+    && (competitiveExam === 'JEE Main' || competitiveExam === 'NEET' || competitiveExam === 'JEE Advanced')
     && questionType !== 'subjective'
     && questionType !== 'true_false';
 
@@ -773,7 +778,7 @@ export default function PaperGeneratorView({
     cbse: { target: 'school', className: 'Class 12', type: 'full', subjects: ['Physics'], format: 'all', count: 35, duration: '180 Mins', marks: 3, negative: 0, split: [45, 45, 10], title: 'CBSE Board Pattern Mock - Physics' },
     jee_main: { target: 'competitive', exam: 'JEE Main', className: EXAM_CLASS_VALUE['JEE Main'], type: 'full', subjects: ['Physics', 'Chemistry', 'Mathematics'], format: 'all', count: 75, duration: '180 Mins', marks: 4, negative: 1, split: [25, 50, 25], title: 'JEE Main Full Mock Test' },
     neet: { target: 'competitive', exam: 'NEET', className: EXAM_CLASS_VALUE.NEET, type: 'full', subjects: ['Physics', 'Chemistry', 'Biology'], format: 'mcq', count: 180, duration: '180 Mins', marks: 4, negative: 1, split: [40, 45, 15], title: 'NEET Full Mock Test' },
-    advanced: { target: 'competitive', exam: 'JEE Advanced', className: EXAM_CLASS_VALUE['JEE Advanced'], type: 'chapter', subjects: ['Physics'], format: 'mcq', count: 18, duration: '60 Mins', marks: 4, negative: 2, split: [15, 45, 40], title: 'JEE Advanced Ranker Test - Physics' },
+    advanced: { target: 'competitive', exam: 'JEE Advanced', className: EXAM_CLASS_VALUE['JEE Advanced'], type: 'chapter', subjects: ['Physics'], format: 'mcq', count: 18, duration: '60 Mins', marks: 3, negative: 1, split: [15, 45, 40], title: 'JEE Advanced Ranker Test - Physics' },
   };
   const applyPreset = (preset: BlueprintPreset) => {
     const spec = PRESETS[preset];
@@ -1013,6 +1018,9 @@ export default function PaperGeneratorView({
       : pyqOnly ? (tier === 0 ? 'easy' : tier === 1 ? 'medium' : 'hard')
         : tier <= 1 ? 'easy' : tier === 2 ? 'medium' : 'hard');
     setReplacementIndex(index);
+    // Open the chapter list of the replaced question's own subject; otherwise
+    // the picker showed another subject's list and "Data not found".
+    if (currentQuestion.subject) setPickerSubject(currentQuestion.subject);
     setBuilderMode('configure');
     setBuilderStep(2);
     if (chapter) {
@@ -1710,6 +1718,10 @@ export default function PaperGeneratorView({
   // The server enforces the same rule; hiding the tab keeps the UI honest.
   const visibleBankDatasets = BANK_DATASETS.filter((source) => !tenant.hiddenDatasets.includes(source.id));
   const allVisibleCount = visibleBankDatasets.reduce((sum, source) => sum + source.count, 0);
+  const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (BANK_DATASETS.find((source) => source.id === bankDataset)?.count || 0);
+  useEffect(() => {
+    onDatasetCountChange?.(activeDatasetCount);
+  }, [activeDatasetCount, onDatasetCountChange]);
   const bankDatasetTabs = <nav className="paper-studio-source-tabs hide-print" aria-label="Question dataset">
     {visibleBankDatasets.map((source) => <button key={source.id} type="button" className={bankDataset === source.id ? 'active' : ''} onClick={() => setBankDataset(source.id)}>
       <b>{source.label}</b><span>{t('paper.dataset.count', { count: (source.id === 'all' ? allVisibleCount : source.count).toLocaleString('en-IN') })}</span>

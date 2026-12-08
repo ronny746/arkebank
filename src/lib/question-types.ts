@@ -29,23 +29,34 @@ export function resolveQuestionNegativeMarks(question: QuestionForScoring, reque
 }
 
 /** A single source of truth for question-type availability and filtering. */
+// A choice "has content" when it carries text OR an image. Image-option MCQs
+// often have a blank first option text (and sometimes a blank first image,
+// with images on B-D), so checking only option A misclassified them as
+// numericals.
+const OPTION_WITH_CONTENT = { $elemMatch: { $or: [{ text: { $nin: ['', null] } }, { image: { $nin: ['', null] } }] } };
+// Integer/decimal answers as stored by the numerical banks ("3", "1.0", "$5$").
+export const NUMERIC_ANSWER_PATTERN = '^\\s*\\$?\\s*-?\\d+(\\.\\d+)?\\s*\\$?\\s*$';
+
 export function getQuestionTypeMatch(questionType: QuestionType | string | null | undefined): Record<string, unknown> {
-  if (questionType === 'mcq') return { 'options.0.text': { $exists: true, $ne: '' } };
+  if (questionType === 'mcq') return { options: OPTION_WITH_CONTENT };
 
   if (questionType === 'subjective') {
     return {
       $and: [
-        { $or: [{ 'options.0.text': { $exists: false } }, { 'options.0.text': '' }] },
+        { options: { $not: OPTION_WITH_CONTENT } },
         { $or: [{ correct_answer: { $exists: false } }, { correct_answer: '' }] },
       ],
     };
   }
 
   if (questionType === 'numerical') {
+    // A true integer-answer question: no choice content at all, no option
+    // letter as the key, and a number as the answer.
     return {
       $and: [
-        { $or: [{ 'options.0.text': { $exists: false } }, { 'options.0.text': '' }] },
-        { correct_answer: { $exists: true, $ne: '' } },
+        { options: { $not: OPTION_WITH_CONTENT } },
+        { $or: [{ correct_option: { $exists: false } }, { correct_option: { $in: [null, ''] } }] },
+        { correct_answer: { $regex: NUMERIC_ANSWER_PATTERN } },
       ],
     };
   }
