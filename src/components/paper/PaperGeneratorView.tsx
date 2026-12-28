@@ -1734,12 +1734,21 @@ export default function PaperGeneratorView({
     .filter((source) => !tenant.hiddenDatasets.includes(source.id))
     .map((source) => (source.id === 'arke_original' ? { ...source, count: arkeOriginalCount } : source));
   const allVisibleCount = visibleBankDatasets.reduce((sum, source) => sum + source.count, 0);
+  // ARKE Original only has Class 6–8, which some other datasets lack. Put the
+  // teacher's own class back when they leave that tab.
+  const classBeforeArkeRef = useRef('');
+  const chooseBankDataset = (next: BankDataset) => {
+    if (next === bankDataset) return;
+    if (next === 'arke_original') classBeforeArkeRef.current = isCompetitive ? '' : selectedClass;
+    else if (bankDataset === 'arke_original' && !isCompetitive && classBeforeArkeRef.current) setSelectedClass(classBeforeArkeRef.current);
+    setBankDataset(next);
+  };
   const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (visibleBankDatasets.find((source) => source.id === bankDataset)?.count || 0);
   useEffect(() => {
     onDatasetCountChange?.(activeDatasetCount);
   }, [activeDatasetCount, onDatasetCountChange]);
   const bankDatasetTabs = <nav className="paper-studio-source-tabs hide-print" aria-label="Question dataset">
-    {visibleBankDatasets.map((source) => <button key={source.id} type="button" className={bankDataset === source.id ? 'active' : ''} onClick={() => setBankDataset(source.id)}>
+    {visibleBankDatasets.map((source) => <button key={source.id} type="button" className={bankDataset === source.id ? 'active' : ''} onClick={() => chooseBankDataset(source.id)}>
       <b>{source.label}</b><span>{t('paper.dataset.count', { count: (source.id === 'all' ? allVisibleCount : source.count).toLocaleString('en-IN') })}</span>
     </button>)}
   </nav>;

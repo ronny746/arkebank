@@ -60,7 +60,12 @@ export async function GET(req: Request) {
       // Foundation classes stay selectable before their first content batch is
       // ingested, so the data team does not need a UI deployment to activate
       // Class 6–8 content later.
-      const sortedClasses = Array.from(new Set([...standardPriority, ...dynamicClasses])).sort((a, b) => {
+      // The uploaded ARKE questions exist only for Class 6–8. Exam buckets stay
+      // listed so a competitive paper is never switched to a school class.
+      const offeredClasses = dataset === ARKE_ORIGINAL_DATASET
+        ? standardPriority.filter((item) => !['Class 9', 'Class 10', 'Class 11', 'Class 12'].includes(item))
+        : [...standardPriority, ...dynamicClasses];
+      const sortedClasses = Array.from(new Set(offeredClasses)).sort((a, b) => {
         const idxA = standardPriority.indexOf(a);
         const idxB = standardPriority.indexOf(b);
         if (idxA !== -1 && idxB !== -1) return idxA - idxB;

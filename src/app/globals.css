@@ -5869,7 +5869,10 @@ body {
 .generator-wizard-container[data-step='2'] .topics-header-row { align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 10px; }
 .generator-wizard-container[data-step='2'] .topics-header-row .field-label { flex: 0 0 auto; margin: 0; }
 .generator-wizard-container[data-step='2'] .topics-quick-actions { flex: 0 0 auto; margin-left: auto; }
-.generator-wizard-container[data-step='2'] .chapter-question-split { height: calc(100vh - 304px); min-height: 470px; }
+/* Side by side only: stacked on a narrow screen, a fixed height squeezes the chapter list shut. */
+@media (min-width: 901px) {
+  .generator-wizard-container[data-step='2'] .chapter-question-split { height: calc(100vh - 304px); min-height: 470px; }
+}
 .generator-wizard-container[data-step='2'] .topics-selection-box { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .generator-wizard-container[data-step='2'] .topics-chips-scroll { max-height: 146px; overflow-y: auto; }
 .generator-wizard-container[data-step='2'] .topic-preview-panel { display: flex; min-height: 0; flex: 1; flex-direction: column; }
