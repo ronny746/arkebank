@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
 import { cached } from '@/lib/cache';
 import { QUESTION_TYPE_OPTIONS, withQuestionType } from '@/lib/question-types';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
 
 export async function GET(req: Request) {
@@ -169,7 +170,9 @@ export async function GET(req: Request) {
         const usableTopics = new Set(questionTopics.filter(Boolean));
         // For a competitive assessment, obtain taxonomy directly from its
         // combined question source rather than a thin JA/JM/NEET syllabus doc.
-        topics = competitiveSource ? [...usableTopics].sort() : topics.filter((item) => usableTopics.has(item));
+        // Uploaded questions use the new NCERT chapter names, which the older
+        // syllabus docs spell differently, so their own list is the taxonomy.
+        topics = competitiveSource || dataset === ARKE_ORIGINAL_DATASET ? [...usableTopics].sort() : topics.filter((item) => usableTopics.has(item));
       }
 
       // Multi-chapter Paper Studio requests pass exact Subject → Chapter pairs.

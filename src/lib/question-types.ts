@@ -38,7 +38,8 @@ const OPTION_WITH_CONTENT = { $elemMatch: { $or: [{ text: { $nin: ['', null] } }
 export const NUMERIC_ANSWER_PATTERN = '^\\s*\\$?\\s*-?\\d+(\\.\\d+)?\\s*\\$?\\s*$';
 
 export function getQuestionTypeMatch(questionType: QuestionType | string | null | undefined): Record<string, unknown> {
-  if (questionType === 'mcq') return { options: OPTION_WITH_CONTENT };
+  // Uploaded True/False questions carry two options but are not MCQs.
+  if (questionType === 'mcq') return { options: OPTION_WITH_CONTENT, question_type: { $ne: 'tf' } };
 
   if (questionType === 'subjective') {
     return {

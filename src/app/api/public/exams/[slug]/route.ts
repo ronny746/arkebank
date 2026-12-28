@@ -12,7 +12,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
       const { db } = await connectToDatabase();
       return await db.collection('exams').findOne(
         { slug, ...tenantDocumentQuery(tenant.id) },
-        { projection: { 'questions.correct_option': 0, 'questions.correct_answer': 0, 'questions.solution': 0 } }
+        // Answers and working, pictures included, must not reach a student mid-exam.
+        { projection: { 'questions.correct_option': 0, 'questions.correct_answer': 0, 'questions.solution': 0, 'questions.solution_image': 0 } }
       );
     });
 

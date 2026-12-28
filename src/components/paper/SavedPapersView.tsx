@@ -296,8 +296,8 @@ export default function SavedPapersView({
                   </span>
                 </div>
                 {/* Which question bank the paper was built from (stored since Dec 2026). */}
-                {paper.dataset && ['core_en_hi', 'third_dataset', 'testlypro', 'pyq', 'all'].includes(paper.dataset) && (
-                  <span className="paper-dataset-badge">{t('paper.savedCard.dataset', { dataset: t(`paper.dataset.${paper.dataset as 'core_en_hi' | 'third_dataset' | 'testlypro' | 'pyq' | 'all'}`) })}</span>
+                {paper.dataset && ['core_en_hi', 'third_dataset', 'testlypro', 'pyq', 'arke_original', 'all'].includes(paper.dataset) && (
+                  <span className="paper-dataset-badge">{t('paper.savedCard.dataset', { dataset: t(`paper.dataset.${paper.dataset as 'core_en_hi' | 'third_dataset' | 'testlypro' | 'pyq' | 'arke_original' | 'all'}`) })}</span>
                 )}
 
                 <h3 className="paper-card-title">{paper.title}</h3>

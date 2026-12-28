@@ -43,7 +43,8 @@ const brands: Record<TenantId, TenantBrand> = {
     logoIncludesWordmark: true,
     paperInstituteName: 'Prepzo',
     paperFooterText: 'PREPZO ASSESSMENT SYSTEM',
-    hiddenDatasets: [],
+    // ARKE's own Class 6-8 questions stay on the ARKE portal.
+    hiddenDatasets: ['arke_original'],
   },
 };
 

@@ -16,13 +16,14 @@ test('ARKE can still pick its visible datasets', () => {
   assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'core_en_hi'), { dataset: 'core_en_hi' });
 });
 
-test('Prepzo sees everything, including TestlyPro', () => {
-  assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', 'all'), {});
+test('Prepzo sees TestlyPro and everything else except ARKE originals', () => {
+  assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', 'all'), { dataset: { $nin: ['arke_original'] } });
+  assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', 'arke_original'), { dataset: { $in: [] } });
   assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', 'testlypro'), { dataset: 'testlypro' });
 });
 
 test('a non-string dataset value cannot inject an operator', () => {
-  assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', { $ne: null }), {});
+  assert.deepEqual(applyTenantDatasetScope({}, 'prepzo', { $ne: null }), { dataset: { $nin: ['arke_original'] } });
   assert.deepEqual(applyTenantDatasetScope({}, 'arke', { $ne: null }), { dataset: { $nin: ['testlypro'] } });
 });
 

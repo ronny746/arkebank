@@ -20,6 +20,7 @@ import {
   LayoutDashboard,
   FilePlus2,
   Radio,
+  UploadCloud,
   PanelLeftClose,
   PanelLeftOpen
 } from 'lucide-react';
@@ -36,12 +37,14 @@ import EditTaggingModal from '@/components/EditTaggingModal';
 import QuestionCardSkeleton from '@/components/QuestionCardSkeleton';
 import SidebarFiltersSkeleton from '@/components/SidebarFiltersSkeleton';
 import { getTenantForHost, type TenantBrand } from '@/lib/tenant';
+import { t } from '@/lib/i18n';
+import QuestionUploadView from '@/components/upload/QuestionUploadView';
 
-type PortalView = 'dashboard' | 'bank' | 'generator' | 'saved' | 'exams';
-type DatasetId = 'all' | 'core_en_hi' | 'testlypro' | 'third_dataset' | 'pyq';
+type PortalView = 'dashboard' | 'bank' | 'generator' | 'saved' | 'exams' | 'upload';
+type DatasetId = 'all' | 'core_en_hi' | 'testlypro' | 'third_dataset' | 'pyq' | 'arke_original';
 
 const portalPath: Record<PortalView, string> = {
-  dashboard: '/', bank: '/question-bank', generator: '/paper-generator', saved: '/saved-papers', exams: '/exams',
+  dashboard: '/', bank: '/question-bank', generator: '/paper-generator', saved: '/saved-papers', exams: '/exams', upload: '/upload-questions',
 };
 
 export default function Home({ initialTab = 'dashboard', paperId }: { initialTab?: PortalView; paperId?: string }) {
@@ -455,12 +458,14 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           <button className={activeNavTab === 'generator' ? 'active' : ''} onClick={() => navigate('generator')}><FilePlus2 size={18}/><span>Paper studio</span></button>
           <button className={activeNavTab === 'saved' ? 'active' : ''} onClick={() => navigate('saved')}><FolderOpen size={18}/><span>Saved papers</span></button>
           <button className={activeNavTab === 'exams' ? 'active' : ''} onClick={() => navigate('exams')}><Radio size={18}/><span>Exams & tracking</span></button>
+          {/* ARKE's own content; the API refuses other portals as well. */}
+          {tenant.id === 'arke' && <button className={activeNavTab === 'upload' ? 'active' : ''} onClick={() => navigate('upload')}><UploadCloud size={18}/><span>{t('upload.nav.title')}</span></button>}
           <div className="side-nav-tip"><Radio size={15}/><span>Create a paper, publish its link, then track every attempt here.</span></div>
         </aside>
         <section className="portal-workspace">
 
       {activeNavTab === 'dashboard' && <DashboardView questionCount={totalDbCount} onNavigate={navigate} />}
-      {activeNavTab !== 'dashboard' && activeNavTab !== 'exams' && activeNavTab !== 'generator' && <div className="workspace-context hide-print"><span>{activeNavTab === 'bank' ? 'Question bank' : 'Saved papers'}</span></div>}
+      {activeNavTab !== 'dashboard' && activeNavTab !== 'exams' && activeNavTab !== 'generator' && activeNavTab !== 'upload' && <div className="workspace-context hide-print"><span>{activeNavTab === 'bank' ? 'Question bank' : 'Saved papers'}</span></div>}
 
       {/* Mobile Top Bar with Filter Drawer Button */}
       {activeNavTab === 'bank' && (
@@ -519,7 +524,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
                   <label className="filter-group-label">QUESTION SOURCE</label>
                   <div className="pill-grid">
                     {[
-                      ['all', 'All datasets'], ['core_en_hi', 'Core EN/HI'], ['testlypro', 'TestlyPro'], ['third_dataset', 'Third dataset'], ['pyq', 'PYQ'],
+                      ['all', 'All datasets'], ['core_en_hi', 'Core EN/HI'], ['testlypro', 'TestlyPro'], ['third_dataset', 'Third dataset'], ['pyq', 'PYQ'], ['arke_original', t('paper.dataset.arke_original')],
                     ].filter(([value]) => !tenant.hiddenDatasets.includes(value)).map(([value, label]) => <button key={value} type="button" onClick={() => { setSelectedDataset(value as DatasetId); setSelectedSubject('all'); setSelectedTopic('all'); setSelectedSubTopic('all'); }} className={`pill-option ${selectedDataset === value ? 'active' : ''}`}>{label}</button>)}
                   </div>
                 </div>
@@ -791,7 +796,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
                     </span>
                   )}
                   {selectedDataset !== 'all' && (
-                    <span className="filter-chip"><span>Source: {selectedDataset === 'core_en_hi' ? 'Core EN/HI' : selectedDataset === 'testlypro' ? 'TestlyPro' : selectedDataset === 'pyq' ? 'PYQ' : 'Third dataset'}</span><button onClick={() => setSelectedDataset('all')}><X size={11} /></button></span>
+                    <span className="filter-chip"><span>Source: {selectedDataset === 'core_en_hi' ? 'Core EN/HI' : selectedDataset === 'testlypro' ? 'TestlyPro' : selectedDataset === 'pyq' ? 'PYQ' : selectedDataset === 'arke_original' ? t('paper.dataset.arke_original') : 'Third dataset'}</span><button onClick={() => setSelectedDataset('all')}><X size={11} /></button></span>
                   )}
                   {selectedSubject !== 'all' && (
                     <span className="filter-chip">
@@ -991,6 +996,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
         />
       )}
 
+      {activeNavTab === 'upload' && tenant.id === 'arke' && <QuestionUploadView showToast={showToast} />}
       {activeNavTab === 'exams' && <ExamManagementView onBack={() => navigate('dashboard')} onOpenPaperStudio={() => navigate('generator')} showToast={showToast} />}
 
         </section>

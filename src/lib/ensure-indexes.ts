@@ -53,6 +53,10 @@ export async function ensureDatabaseIndexes(db: Db): Promise<void> {
       aCol.createIndex({ examId: 1, createdAt: -1 }, { background: true, name: 'idx_attempt_exam_created' }),
       aCol.createIndex({ tenantId: 1, examId: 1, startedAt: -1 }, { background: true, name: 'idx_attempt_tenant_exam_started' }),
 
+      // Uploaded questions awaiting review (`_id` already is question_id + lang)
+      db.collection('uploaded_questions').createIndex({ question_id: 1, lang: 1 }, { background: true, name: 'idx_upload_question' }),
+      db.collection('uploaded_questions').createIndex({ status: 1, class_std: 1, subject: 1, question_id: 1 }, { background: true, name: 'idx_upload_review' }),
+
       // 5. Syllabus collection
       sCol.createIndex({ class_std: 1, subject: 1, topic: 1 }, { background: true, name: 'idx_syllabus_cls_sub_top' }),
     ]);

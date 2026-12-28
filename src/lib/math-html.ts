@@ -149,7 +149,8 @@ export function renderContentToHtml(content?: string | null): string {
     // Attribute-free line breaks and sub/superscripts are common in stored
     // prose and carry no script risk, so restore just those exact tags.
     .replace(/&lt;br\s*\/?&gt;/gi, '<br />')
-    .replace(/&lt;(\/?)(sub|sup)&gt;/gi, '<$1$2>');
+    // The same holds for bare table tags, used by uploaded data questions.
+    .replace(/&lt;(\/?)(sub|sup|table|thead|tbody|tr|th|td)&gt;/gi, '<$1$2>');
 
   for (let index = 0; index < fragments.length; index += 1) {
     // Function replacer: KaTeX output can contain `$` sequences that a string

@@ -93,7 +93,7 @@ type AssessmentTarget = 'school' | 'competitive';
 type AssessmentType = 'viva' | 'chapter' | 'part' | 'full';
 type CompetitiveExam = 'JEE Main' | 'JEE Advanced' | 'NEET';
 type BlueprintPreset = 'balanced' | 'foundation' | 'advanced' | 'jee_main' | 'neet' | 'cbse';
-type BankDataset = 'all' | 'core_en_hi' | 'testlypro' | 'third_dataset' | 'pyq';
+type BankDataset = 'all' | 'core_en_hi' | 'testlypro' | 'third_dataset' | 'pyq' | 'arke_original';
 // Counts are a production snapshot (24 Nov 2026). "All" is derived per portal
 // as the sum of the datasets it may show.
 const BANK_DATASETS: Array<{ id: BankDataset; label: string; count: number }> = [
@@ -102,6 +102,8 @@ const BANK_DATASETS: Array<{ id: BankDataset; label: string; count: number }> = 
   { id: 'testlypro', label: 'TestlyPro', count: 238177 },
   { id: 'third_dataset', label: 'Third dataset', count: 2809775 },
   { id: 'pyq', label: 'PYQ', count: 7799 },
+  // Grows as teachers approve uploads, so its count is fetched, not listed here.
+  { id: 'arke_original', label: t('paper.dataset.arke_original'), count: 0 },
 ];
 
 const EXAM_CLASS_VALUE: Record<CompetitiveExam, string> = {
@@ -1716,9 +1718,23 @@ export default function PaperGeneratorView({
   );
 
   // The server enforces the same rule; hiding the tab keeps the UI honest.
-  const visibleBankDatasets = BANK_DATASETS.filter((source) => !tenant.hiddenDatasets.includes(source.id));
+  const [arkeOriginalCount, setArkeOriginalCount] = useState(0);
+  const showsArkeOriginal = !tenant.hiddenDatasets.includes('arke_original');
+  useEffect(() => {
+    if (!showsArkeOriginal) return;
+    const controller = new AbortController();
+    const token = localStorage.getItem('arke_token');
+    fetch('/api/uploads/questions?summary=1', { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: 'include', signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => { if (data.success) setArkeOriginalCount(Number(data.published) || 0); })
+      .catch(() => undefined); // Only a label: the tab still works without it.
+    return () => controller.abort();
+  }, [showsArkeOriginal]);
+  const visibleBankDatasets = BANK_DATASETS
+    .filter((source) => !tenant.hiddenDatasets.includes(source.id))
+    .map((source) => (source.id === 'arke_original' ? { ...source, count: arkeOriginalCount } : source));
   const allVisibleCount = visibleBankDatasets.reduce((sum, source) => sum + source.count, 0);
-  const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (BANK_DATASETS.find((source) => source.id === bankDataset)?.count || 0);
+  const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (visibleBankDatasets.find((source) => source.id === bankDataset)?.count || 0);
   useEffect(() => {
     onDatasetCountChange?.(activeDatasetCount);
   }, [activeDatasetCount, onDatasetCountChange]);

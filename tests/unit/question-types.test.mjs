@@ -23,6 +23,7 @@ test('numerical match needs no choice content, no option key and a numeric answe
 test('MCQ match accepts image-only choices, not just option A text', () => {
   assert.deepEqual(getQuestionTypeMatch('mcq'), {
     options: { $elemMatch: { $or: [{ text: { $nin: ['', null] } }, { image: { $nin: ['', null] } }] } },
+    question_type: { $ne: 'tf' },
   });
 });
 
