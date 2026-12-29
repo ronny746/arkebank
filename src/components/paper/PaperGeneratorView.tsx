@@ -11,7 +11,7 @@ import MathRenderer from '../MathRenderer';
 import PaperPrintableDocument from './PaperPrintableDocument';
 import AiPaperStudioView from './AiPaperStudioView';
 import ExamCreatorModal from '../exams/ExamCreatorModal';
-import { QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType } from '@/lib/question-types';
+import { paperMarking, QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType } from '@/lib/question-types';
 import type { TenantBrand } from '@/lib/tenant';
 import { DIFFICULTY_LEVELS, fitSplitToAvailability, hasShortfall, type DifficultyAvailability } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
@@ -584,18 +584,19 @@ export default function PaperGeneratorView({
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [activePaperCreatedAt, setActivePaperCreatedAt] = useState<string | null>(null);
   const [questionUsage, setQuestionUsage] = useState<Record<string, QuestionUsage[]>>({});
-  const [instructions, setInstructions] = useState<string[]>([
-    'All questions are compulsory.',
-    'Each correct answer carries +4 marks.',
-    'For each incorrect response, 1 mark will be deducted.',
-    'Use of calculators or log tables is strictly prohibited.',
-  ]);
-  // The usual list promises +4 / −1, which is wrong once questions carry the
-  // marks of the upload sheet.
+  // Only a saved paper with its own list (AI papers) sets this; every other
+  // paper gets a list worked out from the marks its questions really carry.
+  const [ownInstructions, setOwnInstructions] = useState<string[] | null>(null);
   const hasUploaded = paperQuestions.some(isUploadedQuestion);
-  const paperInstructions = hasUploaded
-    ? [t('paper.instructions.compulsory'), t('paper.instructions.marks'), t('paper.instructions.noPenalty')]
-    : instructions;
+  const marking = paperMarking(paperQuestions);
+  const paperInstructions = (!hasUploaded && ownInstructions) || [
+    t('paper.instructions.compulsory'),
+    marking.marks === null ? t('paper.instructions.marks') : t('paper.instructions.marksEach', { marks: marking.marks }),
+    marking.penalty === null
+      ? t('paper.instructions.penaltyVaries')
+      : marking.penalty > 0 ? t('paper.instructions.penaltyEach', { marks: marking.penalty }) : t('paper.instructions.noPenalty'),
+    ...(hasUploaded ? [] : [t('paper.instructions.noCalculator')]),
+  ];
 
   // Loading States
   const [generating, setGenerating] = useState<boolean>(false);
@@ -637,7 +638,9 @@ export default function PaperGeneratorView({
         setTimeAllowed(paper.timeAllowed || '60 Mins');
         setSelectedClass(paper.class_std || 'all');
         setSelectedSubject(paper.subject || 'all');
-        setInstructions(paper.instructions || []);
+        // The calculator line marks our own list. Older papers saved it with a
+        // fixed +4 / −1, so it is worked out again instead of being reused.
+        setOwnInstructions(paper.instructions?.includes(t('paper.instructions.noCalculator')) ? null : paper.instructions || []);
         setBuilderMode('edit');
         setStudioTab('editor');
       } catch (error) {
@@ -1729,6 +1732,7 @@ export default function PaperGeneratorView({
     if (!window.confirm(t('paper.reset.confirm'))) return;
     setPaperQuestions([]);
     setActivePaperId(null);
+    setOwnInstructions(null);
     setActivePaperCreatedAt(null);
     setQuestionUsage({});
     setReplacementIndex(null);

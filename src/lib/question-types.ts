@@ -41,6 +41,21 @@ export function resolveQuestionNegativeMarks(question: QuestionForScoring, reque
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/**
+ * The marks and penalty shared by every question of a paper, or null when they
+ * differ. Missing values default as on the printed badge: 4 marks, 1 deducted.
+ */
+export function paperMarking(questions: { marks?: unknown; negative_marks?: unknown }[]): { marks: number | null; penalty: number | null } {
+  const shared = (values: number[]) => (new Set(values).size === 1 ? values[0] : null);
+  return {
+    marks: shared(questions.map((question) => Number(question.marks) || 4)),
+    penalty: shared(questions.map((question) => {
+      const penalty = Number(question.negative_marks);
+      return Number.isFinite(penalty) ? Math.max(0, penalty) : 1;
+    })),
+  };
+}
+
 /** A single source of truth for question-type availability and filtering. */
 // A choice "has content" when it carries text OR an image. Image-option MCQs
 // often have a blank first option text (and sometimes a blank first image,

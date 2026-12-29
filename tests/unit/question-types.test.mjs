@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getQuestionTypeMatch, NUMERIC_ANSWER_PATTERN, resolveQuestionNegativeMarks, UPLOADED_ONLY_TYPES } from '../../src/lib/question-types.ts';
+import { getQuestionTypeMatch, NUMERIC_ANSWER_PATTERN, paperMarking, resolveQuestionNegativeMarks, UPLOADED_ONLY_TYPES } from '../../src/lib/question-types.ts';
 
 const numeric = new RegExp(NUMERIC_ANSWER_PATTERN);
 
@@ -34,4 +34,13 @@ test('Mix has no format filter', () => {
 test('uploaded types match exactly and never carry a penalty', () => {
   assert.deepEqual(getQuestionTypeMatch('vsa'), { question_type: 'vsa' });
   assert.equal(resolveQuestionNegativeMarks({ dataset: 'arke_original', options: [{ text: 'x' }], correct_option: 'A' }, 1), 0);
+});
+
+test('a paper states its marks only when every question shares them', () => {
+  const q = (marks, negative_marks) => ({ marks, negative_marks });
+  assert.deepEqual(paperMarking([q(1, 0), q(1, 0)]), { marks: 1, penalty: 0 });
+  assert.deepEqual(paperMarking([q(4, 1), q('4', 1)]), { marks: 4, penalty: 1 });
+  assert.deepEqual(paperMarking([q(4, 1), q(2, 0)]), { marks: null, penalty: null });
+  // Same defaults as the badge printed beside a question.
+  assert.deepEqual(paperMarking([{}]), { marks: 4, penalty: 1 });
 });
