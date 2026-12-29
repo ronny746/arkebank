@@ -84,7 +84,7 @@ export default function UploadReviewPanel({ version, showToast }: { version: num
             <span className="upload-tag">{question.level}</span>
             <span className="upload-tag">{t('upload.review.marks', { count: question.marks })}</span>
             {question.lang === 'hi' && <span className="upload-tag">{t('paper.language.hi')}</span>}
-            {!question.paper_ready && <span className="upload-tag is-later">{t('upload.review.later')}</span>}
+            {question.status === 'approved' && !question.in_papers && <span className="upload-tag is-later">{t('upload.review.later')}</span>}
           </header>
           <p className="upload-muted">{question.class_std} · {question.subject} · {question.chapter_no}. {question.topic} · {question.sub_topic}</p>
           <UploadQuestionPreview question={question} imageLinks={question.image_links} />

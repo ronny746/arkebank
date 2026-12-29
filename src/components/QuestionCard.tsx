@@ -16,6 +16,8 @@ import {
   Check
 } from 'lucide-react';
 import MathRenderer from './MathRenderer';
+import { t } from '@/lib/i18n';
+import { answerWithUnit, isUploadedQuestion } from '@/lib/uploaded-paper';
 
 interface QuestionCardProps {
   question: any;
@@ -45,7 +47,7 @@ export default function QuestionCard({
       const token = localStorage.getItem('arke_token');
       const response = await fetch('/api/questions/switch-lang', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ questionId: q.id, targetLang, subject: q.subject, topic: q.topic, difficulty: q.difficulty }),
+        body: JSON.stringify({ questionId: q.id, dataset: q.dataset, targetLang, subject: q.subject, topic: q.topic, difficulty: q.difficulty }),
       });
       const data = await response.json();
       if (!response.ok || !data.question) throw new Error(data.error || 'Translation is unavailable.');
@@ -159,6 +161,7 @@ export default function QuestionCard({
 
       {/* Question Statement */}
       <div className="question-body">
+        {q.passage && <div className="case-passage-note"><b>{t('paper.card.passage')}</b><MathRenderer content={q.passage} /></div>}
         <MathRenderer content={q.question} className="question-text-prose" />
 
         {/* Dedicated Diagram */}
@@ -230,10 +233,10 @@ export default function QuestionCard({
         <div className="numerical-answer-banner">
           <div className="numerical-banner-left">
             <Award size={16} className="text-emerald" />
-            <span className="numerical-label">Numerical / Integer Answer:</span>
+            <span className="numerical-label">{isUploadedQuestion(q) ? t('paper.print.answer') : 'Numerical / Integer Answer:'}</span>
           </div>
           <div className="numerical-value-box">
-            <MathRenderer content={q.correct_answer} inline />
+            <MathRenderer content={answerWithUnit(q)} inline />
           </div>
         </div>
       )}

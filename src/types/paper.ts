@@ -35,6 +35,16 @@ export interface QuestionItem {
   marks?: number;
   negative_marks?: number;
   section?: string;
+  dataset?: string;
+  question_type?: string;
+  /** Uploaded Class 6-8 questions only. */
+  case_id?: string | null;
+  case_part?: number | null;
+  passage?: string | null;
+  items?: Record<string, string> | null;
+  matches?: Record<string, string> | null;
+  unit?: string | null;
+  also_accept?: string[];
 }
 
 export interface PaperSection {

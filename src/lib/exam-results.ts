@@ -1,10 +1,12 @@
 import type { QuestionItem } from '@/types/paper';
+import { answerWithUnit, isUploadedQuestion, sameLetters } from '@/lib/uploaded-paper';
 
 export type ResponseOutcome = 'correct' | 'wrong' | 'unattempted' | 'manual_review';
 
 export type ResponseReview = {
   id: string;
   number: number;
+  passage?: string;
   question: string;
   questionImage?: string;
   options: Array<{ key: string; text?: string; image?: string }>;
@@ -49,6 +51,8 @@ export function assessAttempt(questions: QuestionItem[], answers: Record<string,
     const negativeMarks = Math.max(0, asNumber(question.negative_marks, 1));
     const hasObjectiveOptions = Array.isArray(question.options) && question.options.some(option => Boolean(option.text || option.image));
     const isAutoGradable = hasObjectiveOptions && Boolean(correct);
+    // Written answers are read by people, so they keep their capitals.
+    const isWritten = isUploadedQuestion(question) && !hasObjectiveOptions;
     maxScore += marks;
 
     let outcome: ResponseOutcome = 'unattempted';
@@ -57,7 +61,7 @@ export function assessAttempt(questions: QuestionItem[], answers: Record<string,
     } else if (!isAutoGradable) {
       outcome = 'manual_review';
       totalManualReview += 1;
-    } else if (selected === correct) {
+    } else if (question.question_type === 'msq' ? sameLetters(selected, correct) : selected === correct) {
       outcome = 'correct';
       totalCorrect += 1;
       score += marks;
@@ -70,11 +74,12 @@ export function assessAttempt(questions: QuestionItem[], answers: Record<string,
     return {
       id,
       number: index + 1,
+      ...(question.passage ? { passage: question.passage } : {}),
       question: question.question || `Question ${index + 1}`,
       questionImage: question.question_image,
       options: question.options || [],
-      selected: selected || null,
-      correct: correct || null,
+      selected: (isWritten ? String(answers[id] || '').trim() : selected) || null,
+      correct: (isWritten ? answerWithUnit(question) : correct) || null,
       solution: question.solution || '',
       outcome,
       marks,

@@ -15,6 +15,10 @@ import { QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType 
 import type { TenantBrand } from '@/lib/tenant';
 import { DIFFICULTY_LEVELS, fitSplitToAvailability, hasShortfall, type DifficultyAvailability } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
+import { answerWithUnit, groupMixUnits, isCorrectOption, isUploadedQuestion, moveQuestionBlock, questionBlock, type MixRow } from '@/lib/uploaded-paper';
+import { isUploadedOnlyType } from '@/lib/question-types';
+import type { UploadType } from '@/lib/question-upload';
+import UploadMixTable, { postUploads } from './UploadMixTable';
 import { 
   Sparkles, 
   Printer, 
@@ -67,6 +71,26 @@ interface PaperGeneratorViewProps {
   /** Reports the question count of the active dataset tab (header counter). */
   onDatasetCountChange?: (count: number) => void;
 }
+
+/** Label of a format, including the types only uploaded questions have. */
+const questionTypeOption = (id: QuestionType) => {
+  if (!isUploadedOnlyType(id)) return QUESTION_TYPE_OPTIONS.find((item) => item.id === id)!;
+  const label = t(`upload.type.${id}`);
+  return { id, label, shortLabel: label, title: label };
+};
+
+/** A part of a case never enters a paper alone: replace it with the whole case. */
+const withWholeCases = async (questions: QuestionItem[]) => {
+  const cases = new Map<string, Promise<QuestionItem[]>>();
+  const lists = await Promise.all(questions.map((question) => {
+    if (!question.case_id) return [question];
+    // Two ticked parts of one case need only one request.
+    const key = `${question.case_id}|${question.lang}`;
+    if (!cases.has(key)) cases.set(key, postUploads({ mode: 'case', case_id: question.case_id, lang: question.lang }).then((data) => data.questions));
+    return cases.get(key)!;
+  }));
+  return dedupeQuestions(lists.flat());
+};
 
 const dedupeQuestions = (questions: QuestionItem[]) => {
   const seen = new Set<string>();
@@ -256,6 +280,8 @@ export default function PaperGeneratorView({
   }, [tenant.portalName]);
 
   const isCompetitive = assessmentTarget === 'competitive';
+  // Uploaded questions are chosen by type, marks and level, not by a percentage split.
+  const isUploadMix = bankDataset === 'arke_original' && !isCompetitive;
   const activeBoardName = selectedBoard === 'State board' ? selectedStateBoard : selectedBoard;
   // Combined Part tests and Full-syllabus papers can span multiple subjects.
   // Competitive variants add official count/time rules on top of the same flow.
@@ -406,6 +432,7 @@ export default function PaperGeneratorView({
   };
 
   const patternOptions = useMemo(() => {
+    if (isUploadMix) return [...new Set([...availableQuestionTypes, questionType])].map(questionTypeOption);
     const formats = assessmentRule.formats;
     const base = formats
       ? QUESTION_TYPE_OPTIONS.filter((item) => formats.includes(item.id))
@@ -422,7 +449,7 @@ export default function PaperGeneratorView({
       return selected ? [selected, ...withCbseNumerical] : withCbseNumerical;
     }
     return withCbseNumerical;
-  }, [assessmentRule.formats, availableQuestionTypes, isCompetitive, questionType, selectedBoard, selectedSubjects]);
+  }, [assessmentRule.formats, availableQuestionTypes, isCompetitive, isUploadMix, questionType, selectedBoard, selectedSubjects]);
 
   useEffect(() => {
     if (assessmentTarget !== 'school' || selectedBoard !== 'State board') return;
@@ -563,6 +590,12 @@ export default function PaperGeneratorView({
     'For each incorrect response, 1 mark will be deducted.',
     'Use of calculators or log tables is strictly prohibited.',
   ]);
+  // The usual list promises +4 / −1, which is wrong once questions carry the
+  // marks of the upload sheet.
+  const hasUploaded = paperQuestions.some(isUploadedQuestion);
+  const paperInstructions = hasUploaded
+    ? [t('paper.instructions.compulsory'), t('paper.instructions.marks'), t('paper.instructions.noPenalty')]
+    : instructions;
 
   // Loading States
   const [generating, setGenerating] = useState<boolean>(false);
@@ -707,7 +740,7 @@ export default function PaperGeneratorView({
           }
           if (Array.isArray(data.questionTypes)) {
             const nextTypes = data.questionTypes.filter((type: unknown): type is QuestionType =>
-              QUESTION_TYPE_OPTIONS.some((option) => option.id === type),
+              isUploadedOnlyType(type) || QUESTION_TYPE_OPTIONS.some((option) => option.id === type),
             );
             setAvailableQuestionTypes(nextTypes.length ? nextTypes : ['all']);
             // Availability is informative only. The teacher-selected format is
@@ -977,6 +1010,11 @@ export default function PaperGeneratorView({
       const candidate = data.question as QuestionItem;
       const candidateId = String(candidate._id || candidate.id);
       if (paperQuestions.some(question => String(question._id || question.id) === candidateId)) throw new Error('This question is already in the paper.');
+      if (candidate.case_id) {
+        await addWholeCase(candidate);
+        setManualQuestionId('');
+        return;
+      }
       setPaperQuestions(previous => [...previous, { ...candidate, marks: Number(candidate.marks) || marksPerQuestion, negative_marks: resolveQuestionNegativeMarks(candidate, negativeMarks) }]);
       setManualQuestionId('');
       showToast(`Question #${candidate.id} added to the paper.`);
@@ -987,17 +1025,39 @@ export default function PaperGeneratorView({
     }
   };
 
-  const handleAddPreviewQuestion = (candidate: QuestionItem) => {
+  const addUploaded = (questions: QuestionItem[]) => {
+    // Functional update: the teacher may have edited the paper while these loaded.
+    setPaperQuestions((previous) => dedupeQuestions([...previous, ...questions.map((question) => (isUploadedQuestion(question) ? { ...question, negative_marks: 0 } : question))]));
+    const existingIds = new Set(paperQuestions.map((question) => String(question._id || question.id)));
+    const count = questions.filter((question) => !existingIds.has(String(question._id || question.id))).length;
+    // A case can bring more questions than the free slots; it is never cut.
+    setTotalQuestions((target) => Math.max(target, paperQuestions.length + count));
+    return count;
+  };
+
+  const addWholeCase = async (part: QuestionItem) => {
+    const count = addUploaded(await withWholeCases([part]));
+    showToast(t('paper.mix.caseAdded', { count }));
+  };
+
+  const handleAddPreviewQuestion = async (candidate: QuestionItem) => {
     const candidateId = String(candidate._id || candidate.id);
     if (paperQuestions.some(question => String(question._id || question.id) === candidateId)) return showToast('This question is already in the paper.');
     if (replacementIndex !== null) {
       const currentQuestion = paperQuestions[replacementIndex];
       if (!currentQuestion) return;
-      setPaperQuestions(previous => previous.map((question, index) => index === replacementIndex ? {
-        ...candidate,
-        marks: Number(currentQuestion.marks) || marksPerQuestion,
-        negative_marks: resolveQuestionNegativeMarks(candidate, negativeMarks),
-      } : question));
+      let replacements: QuestionItem[];
+      try {
+        replacements = await withWholeCases([candidate]);
+      } catch (error) {
+        return showToast(error instanceof Error ? error.message : t('api.paper.failed'));
+      }
+      replaceBlock(replacementIndex, replacements.map((question) => ({
+        ...question,
+        // An uploaded question keeps the marks its own sheet gives it.
+        marks: (isUploadedQuestion(question) && Number(question.marks)) || Number(currentQuestion.marks) || marksPerQuestion,
+        negative_marks: resolveQuestionNegativeMarks(question, negativeMarks),
+      })));
       setReplacementIndex(null);
       setBuilderMode('edit');
       setStudioTab('editor');
@@ -1005,6 +1065,10 @@ export default function PaperGeneratorView({
       return;
     }
     if (paperQuestions.length >= totalQuestions) return showToast(`This paper already has its target of ${totalQuestions} questions.`);
+    if (candidate.case_id) {
+      await addWholeCase(candidate).catch((error: Error) => showToast(error.message));
+      return;
+    }
     setPaperQuestions(previous => [...previous, { ...candidate, marks: Number(candidate.marks) || marksPerQuestion, negative_marks: resolveQuestionNegativeMarks(candidate, negativeMarks) }]);
     showToast(`Question #${candidate.id} added. Paper now has ${paperQuestions.length + 1} questions.`);
   };
@@ -1055,7 +1119,7 @@ export default function PaperGeneratorView({
     showToast(`${additions.length} questions from ${isCombinedPreview ? 'the selected scope' : previewTopic} added. ${Math.max(0, totalQuestions - paperQuestions.length - additions.length)} slots remain.`);
   };
 
-  const handleAddCheckedPreviewQuestions = () => {
+  const handleAddCheckedPreviewQuestions = async () => {
     const remaining = Math.max(0, totalQuestions - paperQuestions.length);
     if (!remaining) return showToast(`This paper already has its target of ${totalQuestions} questions.`);
     const existingIds = new Set(paperQuestions.map(question => String(question._id || question.id)));
@@ -1064,6 +1128,16 @@ export default function PaperGeneratorView({
       .slice(0, remaining)
       .map(question => ({ ...question, marks: Number(question.marks) || marksPerQuestion, negative_marks: resolveQuestionNegativeMarks(question, negativeMarks) }));
     if (!additions.length) return showToast('Tick one or more new questions first.');
+    if (additions.some((question) => question.case_id)) {
+      try {
+        const count = addUploaded(await withWholeCases(additions));
+        setCheckedPreviewIds([]);
+        showToast(t('paper.mix.added', { count, total: paperQuestions.length + count }));
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : t('api.paper.failed'));
+      }
+      return;
+    }
     setPaperQuestions(previous => [...previous, ...additions]);
     setCheckedPreviewIds([]);
     showToast(`${additions.length} selected questions added to the paper.`);
@@ -1225,7 +1299,7 @@ export default function PaperGeneratorView({
   const tierAvailability = availabilityState?.key === availabilityKey ? availabilityState.data : null;
   const setTierAvailability = (data: DifficultyAvailability | null) => setAvailabilityState(data ? { key: availabilityKey, data } : null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
-  const availabilityReady = builderStep === 3 && difficultyIsValid && remainingSlots > 0
+  const availabilityReady = !isUploadMix && builderStep === 3 && difficultyIsValid && remainingSlots > 0
     && !(assessmentType === 'chapter' && topicSelections.length === 0);
   useEffect(() => {
     if (!availabilityReady) return;
@@ -1346,21 +1420,29 @@ export default function PaperGeneratorView({
 
   // Move Question Up / Down
   const handleMoveQuestion = (index: number, direction: 'up' | 'down') => {
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= paperQuestions.length) return;
-
-    const updated = [...paperQuestions];
-    const temp = updated[index];
-    updated[index] = updated[targetIndex];
-    updated[targetIndex] = temp;
-    setPaperQuestions(updated);
+    setPaperQuestions(moveQuestionBlock(paperQuestions, index, direction));
   };
 
   // Delete Question from Paper
   const handleDeleteQuestion = (index: number) => {
-    const updated = paperQuestions.filter((_, i) => i !== index);
+    // One part of a case takes the whole case with it.
+    const [first, last] = questionBlock(paperQuestions, index);
+    const updated = paperQuestions.filter((_, i) => i < first || i > last);
     setPaperQuestions(updated);
     showToast(`Question removed from paper. (${updated.length} remaining)`);
+  };
+
+  // Puts new questions where one question, or a whole case, stood.
+  const replaceBlock = (index: number, replacements: QuestionItem[]) => {
+    const target = String(paperQuestions[index]._id || paperQuestions[index].id);
+    // Found again by ID: the paper may have changed while the new one loaded.
+    setPaperQuestions((previous) => {
+      const position = previous.findIndex((question) => String(question._id || question.id) === target);
+      if (position < 0) return previous;
+      const [first, last] = questionBlock(previous, position);
+      return dedupeQuestions([...previous.slice(0, first), ...replacements, ...previous.slice(last + 1)]);
+    });
+    setTotalQuestions((slots) => Math.max(slots, paperQuestions.length + replacements.length - 1));
   };
 
   // 1-Click Swap Question with similar topic & difficulty
@@ -1370,6 +1452,19 @@ export default function PaperGeneratorView({
 
     setSwappingId(currentQ._id || currentQ.id || index);
     try {
+      if (isUploadedQuestion(currentQ)) {
+        // Same type, marks and level, so the paper keeps its pattern.
+        const [first, last] = questionBlock(paperQuestions, index);
+        const [unit] = groupMixUnits(paperQuestions.slice(first, last + 1) as unknown as MixRow[]);
+        const { questions } = await postUploads({
+          mode: 'pick', class_std: currentQ.class_std, lang: currentQ.lang, scopes: [{ subject: currentQ.subject, topic: currentQ.topic }],
+          excludeIds: paperQuestions.map((question) => String(question._id)), cells: [{ type: unit.type, marks: unit.marks, level: unit.level, count: 1 }],
+        });
+        replaceBlock(index, questions);
+        showToast(`🔄 Question Q.${index + 1} swapped with fresh question!`);
+        return;
+      }
+
       const token = localStorage.getItem('arke_token');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -1412,8 +1507,33 @@ export default function PaperGeneratorView({
 
   // Toggle Language of individual question (EN <-> HI) with real MongoDB data fetching
   const handleToggleQuestionLang = async (index: number) => {
+    const selected = paperQuestions[index];
+    if (!selected) return;
+    if (!selected.case_id) return toggleOneLanguage(index);
+    // The passage and its questions change language together, or not at all.
+    const [first, last] = questionBlock(paperQuestions, index);
+    const targetLang = selected.lang === 'hi' ? 'en' : 'hi';
+    try {
+      const token = localStorage.getItem('arke_token');
+      const response = await fetch('/api/paper/switch-lang', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ questions: paperQuestions.slice(first, last + 1), targetLang }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || t('api.paper.failed'));
+      if (Number(data.unmatchedCount) > 0) {
+        showToast(t('paper.switchLang.unmatched', { count: Number(data.unmatchedCount), language: t(targetLang === 'hi' ? 'paper.language.hi' : 'paper.language.en') }));
+        return;
+      }
+      replaceBlock(index, data.questions);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('api.paper.failed'));
+    }
+  };
+
+  const toggleOneLanguage = async (index: number) => {
     const currentQ = paperQuestions[index];
-    if (!currentQ) return;
     const currentLang = currentQ.lang ? String(currentQ.lang).toLowerCase() : 'en';
     const targetLang = currentLang === 'hi' ? 'en' : 'hi';
 
@@ -1429,6 +1549,7 @@ export default function PaperGeneratorView({
         credentials: 'include',
         body: JSON.stringify({
           questionId: currentQ.id,
+          dataset: currentQ.dataset,
           targetLang,
           subject: currentQ.subject || selectedSubject,
           topic: currentQ.topic,
@@ -1525,7 +1646,7 @@ export default function PaperGeneratorView({
       createdAt,
       updatedAt: new Date().toISOString(),
       questions: paperQuestions,
-      instructions,
+      instructions: paperInstructions,
       optionFormat,
       columnsMode,
       optionsLayout,
@@ -1696,7 +1817,7 @@ export default function PaperGeneratorView({
     subjectLabel: isCompetitive ? 'Target Exam:' : undefined,
     timeAllowed,
     totalMarks,
-    instructions,
+    instructions: paperInstructions,
     watermarkText: watermarkText || tenant.portalName,
     showWatermark,
     brandName: tenant.portalName,
@@ -1741,6 +1862,8 @@ export default function PaperGeneratorView({
     if (next === bankDataset) return;
     if (next === 'arke_original') classBeforeArkeRef.current = isCompetitive ? '' : selectedClass;
     else if (bankDataset === 'arke_original' && !isCompetitive && classBeforeArkeRef.current) setSelectedClass(classBeforeArkeRef.current);
+    // The uploaded types exist only on that tab.
+    if (next === 'arke_original' || bankDataset === 'arke_original') setQuestionType('all');
     setBankDataset(next);
   };
   const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (visibleBankDatasets.find((source) => source.id === bankDataset)?.count || 0);
@@ -2164,7 +2287,7 @@ export default function PaperGeneratorView({
                     <div className="auto-select-copy">
                       <b>{t('paper.autoSelect.title')}</b>
                       <span>
-                        {remainingSlots > 0
+                        {isUploadMix ? t('paper.mix.banner') : remainingSlots > 0
                           ? t(topicSelections.length > 0 ? 'paper.autoSelect.summary' : 'paper.autoSelect.summaryFull', { count: remainingSlots, chapters: topicSelections.length, easy: easyPct, medium: medPct, hard: hardPct })
                           : t('paper.autoSelect.full', { count: paperQuestions.length })}
                       </span>
@@ -2173,13 +2296,13 @@ export default function PaperGeneratorView({
                     <div className="auto-select-actions">
                       {/* Goes through Balance & build so the split and per-level
                           availability are seen before questions are picked. */}
-                      <button type="button" className="auto-select-primary" onClick={() => (remainingSlots > 0 ? setBuilderStep(3) : void handleGeneratePaper())} disabled={generating}>
+                      <button type="button" className="auto-select-primary" onClick={() => (isUploadMix || remainingSlots > 0 ? setBuilderStep(3) : void handleGeneratePaper())} disabled={generating}>
                         <Sparkles size={16} />
-                        {generating ? t('paper.autoSelect.working') : remainingSlots > 0 ? t('paper.autoSelect.cta', { count: remainingSlots }) : t('paper.autoSelect.openPaper')}
+                        {generating ? t('paper.autoSelect.working') : isUploadMix ? t('paper.mix.bannerCta') : remainingSlots > 0 ? t('paper.autoSelect.cta', { count: remainingSlots }) : t('paper.autoSelect.openPaper')}
                       </button>
                       {/* Not openBalanceStep: that shrinks the target to the hand-picked
                           count, which would contradict the count this banner promises. */}
-                      {remainingSlots > 0 && <button type="button" className="btn-text-action" onClick={() => setBuilderStep(3)}>{t('paper.autoSelect.changeSplit')}</button>}
+                      {remainingSlots > 0 && !isUploadMix && <button type="button" className="btn-text-action" onClick={() => setBuilderStep(3)}>{t('paper.autoSelect.changeSplit')}</button>}
                     </div>
                   </div>
                 )}
@@ -2238,15 +2361,15 @@ export default function PaperGeneratorView({
                     </div>
                     {hasPreviewScope && <div className="picker-format-lock" role="status" aria-label="Question format selected in Blueprint">
                       <span>FORMAT</span>
-                      <b>{QUESTION_TYPE_OPTIONS.find((item) => item.id === questionType)?.label || 'Mix All Types'}</b>
+                      <b>{questionTypeOption(questionType).label}</b>
                       <small>Set in Blueprint</small>
                       <button type="button" onClick={() => setBuilderStep(1)}>Change</button>
                     </div>}
                     <div className="topic-preview-actions">
-                      {replacementIndex === null && checkedPreviewIds.length > 0 && <button type="button" className="add-topic-preview" onClick={handleAddCheckedPreviewQuestions}>Add checked ({checkedPreviewIds.length})</button>}
+                      {replacementIndex === null && checkedPreviewIds.length > 0 && <button type="button" className="add-topic-preview" onClick={() => void handleAddCheckedPreviewQuestions()}>Add checked ({checkedPreviewIds.length})</button>}
                       {/* The whole-scope auto fill is the banner's primary action; this
                           stays only as a per-chapter shortcut. */}
-                      {replacementIndex === null && hasPreviewScope && !isCombinedPreview && <button type="button" className="fill-topic-preview" onClick={() => void handleFillFromPreviewTopic()} disabled={generating || paperQuestions.length >= totalQuestions}>{generating ? 'Adding…' : `Add chapter · ${Math.max(0, totalQuestions - paperQuestions.length)} slots`}</button>}
+                      {replacementIndex === null && hasPreviewScope && !isCombinedPreview && !isUploadMix && <button type="button" className="fill-topic-preview" onClick={() => void handleFillFromPreviewTopic()} disabled={generating || paperQuestions.length >= totalQuestions}>{generating ? 'Adding…' : `Add chapter · ${Math.max(0, totalQuestions - paperQuestions.length)} slots`}</button>}
                       {replacementIndex === null && hasPreviewScope && <button type="button" className="remove-topic-preview" onClick={handleRemovePreviewTopicQuestions}>Remove {isCombinedPreview ? 'selected scope' : 'chapter'}{previewTopicQuestionCount ? ` (${previewTopicQuestionCount})` : ''}</button>}
                       {replacementIndex !== null && <label className="replace-band-filter">
                         <span>{t('paper.replace.difficulty')}</span>
@@ -2271,24 +2394,25 @@ export default function PaperGeneratorView({
                         <span className="topic-tier">{question.difficulty !== undefined && question.difficulty !== null ? difficultyBand(question.difficulty, pyqOnly) : 'Difficulty pending'}</span>
                         <label className="picker-check"><input type="checkbox" checked={isChecked} disabled={isAdded || replacementIndex !== null} onChange={() => setCheckedPreviewIds(previous => previous.includes(questionKey) ? previous.filter(id => id !== questionKey) : [...previous, questionKey])}/><span>Select</span></label>
                       </header>
+                      {question.passage && <div className="case-passage-note"><b>{t('paper.card.passage')}</b><MathRenderer content={question.passage} /></div>}
                       <MathRenderer content={question.question} className="topic-question-stem" />
                       {question.question_image && <img src={question.question_image} alt="Question diagram" className="topic-question-image" onClick={() => onImageZoom(question.question_image!, `Question ${question.id} diagram`)} />}
-                      <div className="topic-preview-meta">{question.question_image && <span>Diagram included</span>}<span>{question.subject || selectedSubject}</span>{question.topic && <span>{question.topic}</span>}{question.sub_topic && <span>{question.sub_topic}</span>}</div>
+                      <div className="topic-preview-meta">{isUploadedQuestion(question) && <span>{t(`upload.type.${question.question_type as UploadType}`)} · {t('upload.review.marks', { count: Number(question.marks) })}</span>}{question.question_image && <span>Diagram included</span>}<span>{question.subject || selectedSubject}</span>{question.topic && <span>{question.topic}</span>}{question.sub_topic && <span>{question.sub_topic}</span>}</div>
                       <div className="topic-preview-review" aria-label="Answer preview">
                         {question.options?.length ? <div className="topic-preview-options">
                           <span className="topic-review-label">Options</span>
                           {question.options.map((option) => {
-                            const isCorrect = Boolean(question.correct_option || question.correct_answer) && [question.correct_option, question.correct_answer].some((answer) => answer?.toLowerCase() === option.key?.toLowerCase());
+                            const isCorrect = isCorrectOption(question, option.key);
                             return <div key={option.key} className={isCorrect ? 'is-correct' : ''}>
                               <span>{formatOptionKey(option.key)}</span>
                               <div>{option.text && <MathRenderer content={option.text} inline />}{option.image && <img src={option.image} alt={`Option ${formatOptionKey(option.key)}`} onClick={() => onImageZoom(option.image!, `Option ${formatOptionKey(option.key)}`)} />}</div>
                               {isCorrect && <em>Answer</em>}
                             </div>;
                           })}
-                        </div> : question.correct_answer ? <div className="topic-answer-key"><span>Correct answer</span><MathRenderer content={String(question.correct_answer)} inline /></div> : null}
+                        </div> : question.correct_answer ? <div className="topic-answer-key"><span>Correct answer</span><MathRenderer content={answerWithUnit(question)} inline /></div> : null}
                         {question.solution && <details className="topic-solution-preview"><summary>Solution</summary><MathRenderer content={question.solution} />{question.solution_image && <img src={question.solution_image} alt="Solution diagram" onClick={() => onImageZoom(question.solution_image!, `Solution ${question.id} diagram`)} />}</details>}
                       </div>
-                      <button type="button" onClick={() => handleAddPreviewQuestion(question)} disabled={isAdded}>{isAdded ? <><Check size={14}/> Already in paper</> : replacementIndex !== null ? <><RefreshCw size={14}/> Use as replacement</> : <><Plus size={14}/> Add this question</>}</button>
+                      <button type="button" onClick={() => void handleAddPreviewQuestion(question)} disabled={isAdded}>{isAdded ? <><Check size={14}/> Already in paper</> : replacementIndex !== null ? <><RefreshCw size={14}/> Use as replacement</> : <><Plus size={14}/> Add this question</>}</button>
                     </article>;
                   })}</div>{previewHasMore && <div className="topic-preview-more"><button type="button" onClick={() => void loadTopicPreview(true)} disabled={previewLoadingMore}>{previewLoadingMore ? 'Loading next questions…' : 'Load 12 more questions'}</button><span>Only a small matching batch is loaded at a time.</span></div>}</>}
                 </div>
@@ -2322,7 +2446,7 @@ export default function PaperGeneratorView({
                   </div>
                 </div>
 
-                <div className={`form-field scoring-settings-card ${supportsNegativeMarking ? 'has-negative-marking' : ''}`}>
+                {isUploadMix ? <div className="form-field"><p className="upload-mix-note">{t('paper.mix.ownMarks')}</p></div> : <div className={`form-field scoring-settings-card ${supportsNegativeMarking ? 'has-negative-marking' : ''}`}>
                   <div className="scoring-settings-heading">
                     <div><span>Scoring</span><b>{supportsNegativeMarking ? `+${marksPerQuestion} correct · −${negativeMarks} incorrect` : `+${marksPerQuestion} for each correct answer`}</b></div>
                     {!supportsNegativeMarking && <small>No negative marking for this paper pattern</small>}
@@ -2349,15 +2473,15 @@ export default function PaperGeneratorView({
                       />
                     </label>}
                   </div>
-                </div>
+                </div>}
 
                 <div className="form-field blueprint-readonly-summary" role="status">
                   <span>Question pattern</span>
-                  <b>{QUESTION_TYPE_OPTIONS.find((item) => item.id === questionType)?.label || 'Mix All Types'}</b>
+                  <b>{questionTypeOption(questionType).label}</b>
                   <button type="button" onClick={() => setBuilderStep(1)}>Edit blueprint</button>
                 </div>
 
-                <div className="form-field balance-filter-field">
+                {!isUploadMix && <div className="form-field balance-filter-field">
                   <label className="field-label">Question Filters</label>
                   <div className="checkboxes-row">
                     <label className="checkbox-item">
@@ -2377,11 +2501,22 @@ export default function PaperGeneratorView({
                       <span>Diagrams Only</span>
                     </label>
                   </div>
-                </div>
+                </div>}
               </div>
 
+              {isUploadMix && builderStep === 3 && <UploadMixTable
+                scope={{ class_std: selectedClass, lang: selectedLang, subjects: selectedSubjects, scopes: topicSelections, excludeIds: paperQuestions.map((question) => String(question._id)) }}
+                type={questionType}
+                onPicked={(questions) => {
+                  const count = addUploaded(questions);
+                  setStudioTab('editor');
+                  setBuilderMode('edit');
+                  showToast(t('paper.mix.added', { count, total: paperQuestions.length + count }));
+                }}
+              />}
+
               {/* Difficulty Ratio Breakdown */}
-              <div className="difficulty-ratio-box">
+              {!isUploadMix && <div className="difficulty-ratio-box">
                 <div className="ratio-header-row">
                   <span className="ratio-title">Difficulty Distribution</span>
                   <span className={`ratio-subtitle ${difficultyIsValid ? '' : 'ratio-total-invalid'}`} role="status">
@@ -2445,14 +2580,14 @@ export default function PaperGeneratorView({
                   <div className="bar-seg seg-hard" style={{ width: `${hardPct}%` }}>Tough {hardPct}%</div>
                 </div>
 
-              </div>
+              </div>}
 
               {/* Generate Button */}
               {generationError && <div className="generation-error" role="alert">
                 <div><b>Generation could not be completed</b><span>{generationError.message}</span>{generationError.available !== undefined && generationError.requested !== undefined && <small>{generationError.available} matching questions are currently available; {generationError.requested} were requested.</small>}</div>
                 <button type="button" onClick={() => setGenerationError(null)}>Dismiss</button>
               </div>}
-              <div className="wizard-action-footer">
+              {!isUploadMix && <div className="wizard-action-footer">
                 <button
                   type="button"
                   onClick={handleGeneratePaper}
@@ -2472,7 +2607,7 @@ export default function PaperGeneratorView({
                       : `⚡ Generate ${totalQuestions} Questions Paper`}
                   </span>
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
           <div className="wizard-step-footer">
@@ -2497,6 +2632,10 @@ export default function PaperGeneratorView({
                   disabled={builderStep === 1 && !isBlueprintComplete}
                 >
                   {builderStep === 1 ? 'Choose chapters' : 'Set paper balance'} <ChevronRight size={16} />
+                </button>
+              ) : isUploadMix ? (
+                paperQuestions.length > 0 && <button type="button" className="wizard-next-button" onClick={() => { setStudioTab('editor'); setBuilderMode('edit'); }}>
+                  {t('paper.mix.openPaper', { count: paperQuestions.length })} <ChevronRight size={16} />
                 </button>
               ) : (
                 <button
@@ -2633,7 +2772,7 @@ export default function PaperGeneratorView({
               </div>
               <div className="stat-pill">
                 <span className="stat-label">Max Marks:</span>
-                <span className="stat-value">{totalMarks} (+{marksPerQuestion}{negativeMarks > 0 ? `/-${negativeMarks}` : ''})</span>
+                <span className="stat-value">{totalMarks}{!hasUploaded && <> (+{marksPerQuestion}{negativeMarks > 0 ? `/-${negativeMarks}` : ''})</>}</span>
               </div>
               <div className={`stat-pill reuse-summary-pill ${reusedQuestionCount ? 'has-reuse' : ''}`} title={reusedQuestionCount ? 'Open question cards to replace or remove reused questions.' : 'No questions in this paper were found in saved papers or exams.'}>
                 <span className="stat-label">Reuse check:</span>
@@ -2660,7 +2799,7 @@ export default function PaperGeneratorView({
                           <span className="q-index-pill">Q.{qNum}</span>
                           <span className="badge badge-subject">{q.subject || selectedSubject}</span>
                           <span className="badge badge-class">{q.class_std || selectedClass}</span>
-                          {(() => {
+                          {isUploadedQuestion(q) ? <span className="badge badge-qtype-subj">{t(`upload.type.${q.question_type as UploadType}`)}</span> : (() => {
                             const hasValidOptions = Array.isArray(q.options) && q.options.some((opt) => (opt.text && opt.text.trim().length > 0) || (opt.image && opt.image.trim().length > 0));
                             const qLower = (q.question || '').toLowerCase();
                             let typeLabel = 'MCQ';
@@ -2794,6 +2933,7 @@ export default function PaperGeneratorView({
 
                       {/* Question Stem Text */}
                       <div className="card-question-text">
+                        {q.passage && questionBlock(paperQuestions, idx)[0] === idx && <div className="case-passage-note"><b>{t('paper.card.passage')}</b><MathRenderer content={q.passage} /></div>}
                         <MathRenderer content={q.question} />
 
                         {q.question_image && (
@@ -2815,10 +2955,7 @@ export default function PaperGeneratorView({
                           return (
                         <div className={`options-grid ${optionsLayout === '4-col' ? 'grid-4-col' : optionsLayout === '1-col' ? 'grid-1-col' : ''}`}>
                           {q.options?.map((opt) => {
-                            const isCorrect = (
-                              (q.correct_option && q.correct_option.toLowerCase() === opt.key?.toLowerCase()) ||
-                              (q.correct_answer && q.correct_answer.toLowerCase() === opt.key?.toLowerCase())
-                            );
+                            const isCorrect = isCorrectOption(q, opt.key);
                             const displayLetter = formatOptionKey(opt.key);
 
                             return (
@@ -2857,8 +2994,8 @@ export default function PaperGeneratorView({
                             <div className="non-mcq-response-box">
                               {q.correct_answer ? (
                                 <div className="numerical-ans-callout">
-                                  <span className="num-callout-tag">🔢 Numerical / Correct Key:</span>
-                                  <span className="num-callout-val"><MathRenderer content={String(q.correct_answer)} inline /></span>
+                                  <span className="num-callout-tag">{isUploadedQuestion(q) ? t('paper.print.answer') : '🔢 Numerical / Correct Key:'}</span>
+                                  <span className="num-callout-val"><MathRenderer content={answerWithUnit(q)} inline /></span>
                                 </div>
                               ) : (
                                 <div className="subjective-ans-callout">
@@ -2887,9 +3024,9 @@ export default function PaperGeneratorView({
                       {isSolutionOpen && (
                         <div className="solution-drawer">
                           <div className="solution-drawer-header">
-                            <span className="sol-badge">
+                            {!isUploadedQuestion(q) && <span className="sol-badge">
                               Correct Option: ({formatOptionKey(q.correct_option || q.correct_answer || '')})
-                            </span>
+                            </span>}
                             <span className="sol-heading-text">Editorial Solution & Step-by-Step Proof</span>
                           </div>
 
@@ -2983,7 +3120,7 @@ export default function PaperGeneratorView({
       )}
 
       {examCreatorOpen && (
-        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: paperClassLabel, subject: paperSubjectLabel, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions }} onClose={() => setExamCreatorOpen(false)} showToast={showToast} />
+        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: paperClassLabel, subject: paperSubjectLabel, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions: paperInstructions }} onClose={() => setExamCreatorOpen(false)} showToast={showToast} />
       )}
     </div>
   );

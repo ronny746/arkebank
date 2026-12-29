@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
+import { NO_CASE_PARTS } from '@/lib/question-types';
 import { questionIdVariants } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
 
@@ -37,6 +38,7 @@ export async function POST(req: Request) {
     if (text(topic)) matchQuery.topic = topic;
     if (typeof difficulty === 'number' || text(difficulty)) matchQuery.difficulty = String(difficulty);
     if (text(lang)) matchQuery.lang = lang;
+    Object.assign(matchQuery, NO_CASE_PARTS);
     applyTenantDatasetScope(matchQuery, authUser.tenantId);
 
     // Paper ids arrive as strings, but third-dataset rows use ObjectId `_id`s;

@@ -40,13 +40,6 @@ export const UPLOAD_TYPES = {
 export type UploadType = keyof typeof UPLOAD_TYPES;
 export const UPLOAD_TYPE_CODES = Object.keys(UPLOAD_TYPES) as UploadType[];
 
-/**
- * Types today's generator can select AND print correctly. The rest can be
- * uploaded and approved, but stay out of papers until type/marks selection and
- * their print layouts (match columns, case blocks, drawing space) exist.
- */
-export const PAPER_READY_TYPES: readonly UploadType[] = ['mcq', 'ar', 'tf', 'num'];
-
 const SKILLS = ['Recall', 'Understanding', 'Application', 'Word problem', 'Calculation', 'Reasoning', 'Data and graph reading', 'Experiment', 'Give reason', 'Difference between'];
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
@@ -419,12 +412,6 @@ export const imagesOf = (question: UploadedQuestion): string[] => [
   ...new Set([question.question_image, question.solution_image, ...question.options.map((option) => option.image)].filter((name): name is string => Boolean(name))),
 ];
 
-/** True when today's paper generator can use the question as it stands. */
-export function isPaperReady(question: UploadedQuestion): boolean {
-  const text = [question.question, question.solution, ...question.options.map((option) => option.text)].join(' ');
-  return PAPER_READY_TYPES.includes(question.question_type) && !/<table/i.test(text);
-}
-
 /** Shape used by the existing `questions` collection. `imageUrl` turns a file name into its link. */
 export function toBankQuestion(question: UploadedQuestion, imageUrl: (name: string) => string) {
   const image = (name: string | null) => (name ? imageUrl(name) : '');
@@ -432,14 +419,35 @@ export function toBankQuestion(question: UploadedQuestion, imageUrl: (name: stri
   const options = question.question_type === 'tf'
     ? trueFalse.map((text, index) => ({ key: 'ab'[index], text, image: '' }))
     : question.options.map((option) => ({ key: option.key.toLowerCase(), text: option.text, image: image(option.image) }));
-  const isNumber = question.question_type === 'num';
-  const correct = question.question_type === 'tf' ? (question.answer_data ? 'A' : 'B') : isNumber ? '' : question.answer;
+  // Only choice questions have a right letter; the rest keep a model answer.
+  const correct = question.question_type === 'tf' ? (question.answer_data ? 'A' : 'B') : options.length ? question.answer : '';
+  const letters = correct.split(',').map((letter) => letter.trim().toLowerCase());
   return {
     id: portalNumber(question.question_id), lang: question.lang, class_std: question.class_std, subject: question.subject, subject_id: null,
     topic: question.topic, topic_id: null, sub_topic: question.sub_topic, sub_topic_id: null, difficulty: question.difficulty,
     year: 0, paper: '', question_exams: [] as string[], question: question.question, question_image: image(question.question_image), options,
-    correct_option: correct, correct_answer: isNumber ? question.answer : options.find((option) => option.key.toUpperCase() === correct)?.text || '',
+    correct_option: correct, correct_answer: options.length ? options.filter((option) => letters.includes(option.key)).map((option) => option.text).filter(Boolean).join('; ') : question.answer,
     solution: question.solution, solution_image: image(question.solution_image), question_type: question.question_type,
+    case_id: question.case_id, case_part: question.case_part, passage: question.passage, items: question.items, matches: question.matches,
+    unit: question.unit, also_accept: question.also_accept,
     marks: question.marks, level: question.level, upload_id: question.question_id, dataset: ARKE_ORIGINAL_DATASET,
   };
+}
+
+/**
+ * A case goes into papers only as a whole: every part approved, numbered 1, 2,
+ * 3 with none missing, and all with the same passage. `uploads` holds every
+ * stored part of the cases concerned.
+ */
+export function wholeCaseParts<T extends UploadedQuestion>(uploads: T[]): T[] {
+  const cases = new Map<string, T[]>();
+  for (const row of uploads) {
+    if (!row.case_id) continue;
+    const key = `${row.case_id}_${row.lang}`;
+    cases.set(key, [...(cases.get(key) || []), row]);
+  }
+  return [...cases.values()].flatMap((rows) => {
+    const parts = rows.sort((a, b) => a.case_part! - b.case_part!);
+    return parts.every((row, index) => row.status === 'approved' && row.case_part === index + 1 && row.passage === parts[0].passage) ? parts : [];
+  });
 }

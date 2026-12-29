@@ -6,17 +6,30 @@ export const QUESTION_TYPE_OPTIONS = [
   { id: 'true_false', label: '⚖️ True / False', shortLabel: 'True/False', title: 'True-or-false statements' },
 ] as const;
 
-export type QuestionType = (typeof QUESTION_TYPE_OPTIONS)[number]['id'];
+/**
+ * Types that only uploaded Class 6-8 questions have. `mcq` is missing because
+ * every bank uses it. A unit test keeps this list equal to the upload format.
+ */
+export const UPLOADED_ONLY_TYPES = ['msq', 'tf', 'fib', 'mat', 'ar', 'vsa', 'sa', 'la', 'case', 'pic', 'err', 'puz', 'num', 'ord', 'sort', 'lab', 'draw', 'act'] as const;
+export type UploadedOnlyType = (typeof UPLOADED_ONLY_TYPES)[number];
+export const isUploadedOnlyType = (value: unknown): value is UploadedOnlyType => (UPLOADED_ONLY_TYPES as readonly unknown[]).includes(value);
+/** Parts of a case are picked together, so random sampling must skip them. */
+export const NO_CASE_PARTS = { question_type: { $ne: 'case' } };
+
+export type QuestionType = (typeof QUESTION_TYPE_OPTIONS)[number]['id'] | UploadedOnlyType;
 
 type QuestionForScoring = {
   question?: unknown;
   options?: Array<{ text?: unknown; image?: unknown }>;
   correct_answer?: unknown;
   correct_option?: unknown;
+  dataset?: unknown;
 };
 
 /** True/false and descriptive responses must never receive an MCQ penalty. */
 export function resolveQuestionNegativeMarks(question: QuestionForScoring, requestedNegativeMarks: unknown): number {
+  // The upload format gives marks per question and never a penalty.
+  if (question.dataset === 'arke_original') return 0;
   const choices = Array.isArray(question.options) ? question.options : [];
   const optionText = choices.map((option) => String(option?.text ?? '').trim().toLowerCase()).filter(Boolean);
   const hasOptions = choices.some((option) => Boolean(String(option?.text ?? '').trim() || String(option?.image ?? '').trim()));
@@ -38,8 +51,9 @@ const OPTION_WITH_CONTENT = { $elemMatch: { $or: [{ text: { $nin: ['', null] } }
 export const NUMERIC_ANSWER_PATTERN = '^\\s*\\$?\\s*-?\\d+(\\.\\d+)?\\s*\\$?\\s*$';
 
 export function getQuestionTypeMatch(questionType: QuestionType | string | null | undefined): Record<string, unknown> {
-  // Uploaded True/False questions carry two options but are not MCQs.
-  if (questionType === 'mcq') return { options: OPTION_WITH_CONTENT, question_type: { $ne: 'tf' } };
+  if (isUploadedOnlyType(questionType)) return { question_type: questionType };
+  // Uploaded types such as True/False carry options but are not MCQs.
+  if (questionType === 'mcq') return { options: OPTION_WITH_CONTENT, question_type: { $nin: [...UPLOADED_ONLY_TYPES] } };
 
   if (questionType === 'subjective') {
     return {
@@ -58,6 +72,8 @@ export function getQuestionTypeMatch(questionType: QuestionType | string | null 
         { options: { $not: OPTION_WITH_CONTENT } },
         { $or: [{ correct_option: { $exists: false } }, { correct_option: { $in: [null, ''] } }] },
         { correct_answer: { $regex: NUMERIC_ANSWER_PATTERN } },
+        // An uploaded blank can also have a number as its answer.
+        { question_type: { $nin: UPLOADED_ONLY_TYPES.filter((type) => type !== 'num') } },
       ],
     };
   }

@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
-import { resolveQuestionNegativeMarks, withQuestionType } from '@/lib/question-types';
+import { NO_CASE_PARTS, resolveQuestionNegativeMarks, withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope } from '@/lib/tenant';
 import { questionIdVariants } from '@/lib/question-ids';
 import { allocateDifficultyTargets, DIFFICULTY_LEVELS, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
+import { isUploadedQuestion } from '@/lib/uploaded-paper';
 import { buildSubjectPlan, planSlices, planTotal, type SubjectPlanEntry } from '@/lib/paper-plan';
 
 // Upper bound for any single query, so a slow scope fails fast and clearly.
@@ -125,6 +126,9 @@ export async function POST(req: Request) {
         ? { $in: [...new Set([class_std, 'Class 11', 'Class 12'])] }
         : class_std;
     }
+    // Uploaded questions exist only for Class 6-8. Elsewhere the extra condition
+    // would only stop Mongo from counting inside its index.
+    if (class_std === 'all' || /^Class [678]$/.test(class_std)) Object.assign(baseMatch, NO_CASE_PARTS);
     const exactScopes = exactScopesInput.filter((scope: unknown): scope is { subject: string; topic: string } =>
         Boolean(scope) && typeof (scope as { subject?: unknown }).subject === 'string' && typeof (scope as { topic?: unknown }).topic === 'string',
       );
@@ -322,7 +326,7 @@ export async function POST(req: Request) {
     const formattedQuestions = allQuestions.map((q, idx) => ({
       ...q,
       orderIndex: idx + 1,
-      marks: Number(marksPerQuestion) || 4,
+      marks: (isUploadedQuestion(q) && Number(q.marks)) || Number(marksPerQuestion) || 4,
       negative_marks: resolveQuestionNegativeMarks(q, negativeMarks),
     }));
 

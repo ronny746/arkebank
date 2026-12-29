@@ -4,6 +4,8 @@ import { extractAndVerifyToken } from '@/lib/auth-token';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { pairingIdCandidates } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
+import { NO_CASE_PARTS } from '@/lib/question-types';
+import { isUploadedQuestion, uploadFieldsOf } from '@/lib/uploaded-paper';
 
 export async function POST(req: Request) {
   try {
@@ -28,19 +30,22 @@ export async function POST(req: Request) {
     const { db } = await connectToDatabase();
     const questionsCol = db.collection('questions');
 
-    const scoped = (query: Record<string, unknown>) => applyTenantDatasetScope(query, authUser.tenantId);
+    const scoped = (query: Record<string, unknown>, dataset?: unknown) => applyTenantDatasetScope(query, authUser.tenantId, dataset);
+
+    // An uploaded question has its own type and marks: only its real translation will do.
+    const uploaded = isUploadedQuestion(body);
 
     // 1. The true translation shares the pairing `id`. Third-dataset ids are
     // strings ("EM0000015"); a numeric-only lookup missed every one of them.
     let matchedDoc = null;
     const idCandidates = pairingIdCandidates(questionId);
     if (idCandidates.length) {
-      matchedDoc = await questionsCol.findOne(scoped({ id: { $in: idCandidates }, lang: targetLang }));
+      matchedDoc = await questionsCol.findOne(scoped({ id: { $in: idCandidates }, lang: targetLang }, uploaded ? body.dataset : undefined));
     }
 
     // 2. If not found by id, try finding by subject, topic & difficulty
-    if (!matchedDoc && typeof subject === 'string' && subject) {
-      const query: Record<string, unknown> = { subject, lang: targetLang };
+    if (!matchedDoc && !uploaded && typeof subject === 'string' && subject) {
+      const query: Record<string, unknown> = { ...NO_CASE_PARTS, subject, lang: targetLang };
       if (typeof topic === 'string' && topic) query.topic = topic;
       if (typeof difficulty === 'string' || typeof difficulty === 'number') query.difficulty = String(difficulty);
 
@@ -48,13 +53,13 @@ export async function POST(req: Request) {
 
       // Fallback: subject + targetLang only
       if (!matchedDoc) {
-        matchedDoc = await questionsCol.findOne(scoped({ subject, lang: targetLang }));
+        matchedDoc = await questionsCol.findOne(scoped({ ...NO_CASE_PARTS, subject, lang: targetLang }));
       }
     }
 
     // 3. Fallback: any question in targetLang
-    if (!matchedDoc) {
-      matchedDoc = await questionsCol.findOne(scoped({ lang: targetLang }));
+    if (!matchedDoc && !uploaded) {
+      matchedDoc = await questionsCol.findOne(scoped({ ...NO_CASE_PARTS, lang: targetLang }));
     }
 
     if (!matchedDoc) {
@@ -94,8 +99,9 @@ export async function POST(req: Request) {
         correct_answer: safeQuestion.correct_answer,
         solution: safeQuestion.solution || '',
         solution_image: safeQuestion.solution_image || '',
+        ...uploadFieldsOf(safeQuestion),
         marks: body.marks || 4,
-        negative_marks: body.negative_marks || 1,
+        negative_marks: body.negative_marks ?? 1,
       },
     });
   } catch (error: any) {

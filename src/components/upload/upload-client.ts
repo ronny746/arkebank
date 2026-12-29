@@ -2,7 +2,7 @@ import type { Issue, UploadStatus, UploadedQuestion } from '@/lib/question-uploa
 import { checkAcrossFile, checkRecord, sheetRowToRecord, TEMPLATE_HEADINGS } from '@/lib/question-upload';
 import { UPLOAD_CHAPTERS } from '@/lib/upload-chapters';
 
-export type ReviewQuestion = UploadedQuestion & { _id: string; image_links: Record<string, string | null>; paper_ready: boolean };
+export type ReviewQuestion = UploadedQuestion & { _id: string; image_links: Record<string, string | null>; in_papers: boolean };
 export type ReviewPage = { questions: ReviewQuestion[]; total: number; totalPages: number; counts: Record<UploadStatus, number> };
 
 export type FileRow = { line: number; questionId: string; record: Record<string, unknown> | null; question: UploadedQuestion | null; errors: Issue[]; warnings: Issue[] };

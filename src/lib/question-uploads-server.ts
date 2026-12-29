@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Db } from 'mongodb';
 import { extractAndVerifyToken, type TokenPayload } from '@/lib/auth-token';
 import { delCachePattern } from '@/lib/cache';
-import { bankIdFor, imagesOf, isImageName, isPaperReady, toBankQuestion, uploadKey, type UploadedQuestion } from '@/lib/question-upload';
+import { bankIdFor, imagesOf, isImageName, toBankQuestion, uploadKey, wholeCaseParts, type UploadedQuestion } from '@/lib/question-upload';
 
 /**
  * Uploads live in their own collection. The generator, bank and swap routes
@@ -75,9 +75,20 @@ export async function saveImage(name: string, data: Buffer, replace: boolean): P
 // Absolute, because a saved paper can also be sent to the LMS.
 const portalOrigin = () => (process.env.NEXT_PUBLIC_ARKE_EXAM_ORIGIN || '').replace(/\/$/, '');
 
-/** Copies paper-ready questions into the bank. Existing bank rows are never changed. */
+/** Every stored part of the cases these questions belong to. */
+async function partsOfCases(db: Db, questions: UploadedQuestion[]): Promise<StoredUpload[]> {
+  const caseIds = [...new Set(questions.map((question) => question.case_id).filter((id): id is string => Boolean(id)))];
+  if (!caseIds.length) return [];
+  const languages = new Set(questions.filter((question) => question.case_id).map((question) => `${question.case_id}_${question.lang}`));
+  return (await uploadsCollection(db).find({ case_id: { $in: caseIds } }).toArray()).filter((row) => languages.has(`${row.case_id}_${row.lang}`));
+}
+
+/**
+ * Copies approved questions into the bank; a case waits until all its parts are
+ * approved. Existing bank rows are never changed.
+ */
 export async function publish(db: Db, questions: UploadedQuestion[]): Promise<number> {
-  const ready = questions.filter(isPaperReady);
+  const ready: UploadedQuestion[] = [...questions.filter((question) => !question.case_id), ...wholeCaseParts(await partsOfCases(db, questions))];
   if (!ready.length) return 0;
   const now = new Date();
   await db.collection<{ _id: string }>('questions').bulkWrite(await Promise.all(ready.map(async (question) => {
@@ -100,8 +111,11 @@ export async function publish(db: Db, questions: UploadedQuestion[]): Promise<nu
   return ready.length - withdrawn.length;
 }
 
+/** Takes questions out of the bank. One part of a case takes the whole case with it. */
 export async function unpublish(db: Db, keys: string[]): Promise<void> {
-  const { deletedCount } = await db.collection<{ _id: string }>('questions').deleteMany({ _id: { $in: keys.map(bankIdFor) } });
+  const rows = await uploadsCollection(db).find({ _id: { $in: keys }, case_id: { $ne: null } }).toArray();
+  const all = [...new Set([...keys, ...(await partsOfCases(db, rows)).map((row) => row._id)])];
+  const { deletedCount } = await db.collection<{ _id: string }>('questions').deleteMany({ _id: { $in: all.map(bankIdFor) } });
   if (deletedCount) await refreshBankCaches();
 }
 

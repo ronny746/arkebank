@@ -13,7 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
       return await db.collection('exams').findOne(
         { slug, ...tenantDocumentQuery(tenant.id) },
         // Answers and working, pictures included, must not reach a student mid-exam.
-        { projection: { 'questions.correct_option': 0, 'questions.correct_answer': 0, 'questions.solution': 0, 'questions.solution_image': 0 } }
+        { projection: { 'questions.correct_option': 0, 'questions.correct_answer': 0, 'questions.also_accept': 0, 'questions.solution': 0, 'questions.solution_image': 0 } }
       );
     });
 

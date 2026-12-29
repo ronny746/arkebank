@@ -3,7 +3,7 @@ import { MongoBulkWriteError } from 'mongodb';
 import { connectToDatabase } from '@/lib/mongodb';
 import { t } from '@/lib/i18n';
 import { UPLOAD_CHAPTERS } from '@/lib/upload-chapters';
-import { ARKE_ORIGINAL_DATASET, UPLOAD_STATUSES, UPLOAD_TYPES, checkRecord, isPaperReady, isUploadKey, uploadKey, type UploadStatus, type UploadedQuestion } from '@/lib/question-upload';
+import { ARKE_ORIGINAL_DATASET, UPLOAD_STATUSES, UPLOAD_TYPES, bankIdFor, checkRecord, isUploadKey, uploadKey, type UploadStatus, type UploadedQuestion } from '@/lib/question-upload';
 import { arkeFaculty, hasMissingImage, imageLinks, publish, unpublish, uploadsCollection, type StoredUpload } from '@/lib/question-uploads-server';
 
 const PAGE_SIZE = 20;
@@ -51,7 +51,8 @@ export async function GET(req: Request) {
       uploads.countDocuments(query),
       uploads.aggregate<{ _id: UploadStatus; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(),
     ]);
-    const questions = await Promise.all(rows.map(async (row) => ({ ...row, image_links: await imageLinks(row), paper_ready: isPaperReady(row) })));
+    const inPapers = new Set((await db.collection<{ _id: string }>('questions').find({ _id: { $in: rows.map((row) => bankIdFor(row._id)) } }, { projection: { _id: 1 } }).toArray()).map((row) => row._id));
+    const questions = await Promise.all(rows.map(async (row) => ({ ...row, image_links: await imageLinks(row), in_papers: inPapers.has(bankIdFor(row._id)) })));
     return NextResponse.json({
       success: true, questions, total, page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
       counts: Object.fromEntries(UPLOAD_STATUSES.map((name) => [name, counts.find((row) => row._id === name)?.n || 0])),

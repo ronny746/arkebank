@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import { isUploadedQuestion } from '@/lib/uploaded-paper';
 
 type QuestionLike = {
   _id?: unknown;
@@ -6,12 +7,20 @@ type QuestionLike = {
   question?: unknown;
   solution?: unknown;
   correct_answer?: unknown;
+  passage?: unknown;
+  dataset?: unknown;
   options?: Array<{ text?: unknown }>;
 };
 
 const htmlTagPattern = /<\/?(?:p|div|span|img|script|style|table|tr|td|iframe|html|body|svg)\b/i;
 const rawLatexPattern = /\\(?:begin|end|left|right|frac|sqrt|text|mathrm|mathbf|omega|alpha|beta|gamma)\b/;
 const mathDelimiterPattern = /\$\$[\s\S]*?\$\$|\$[^$\n\r]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/;
+
+/**
+ * Uploaded questions may hold a data table, always as bare tags. MathRenderer
+ * prints exactly those tags and escapes the rest, so they are not a problem.
+ */
+const withoutBareTables = (value: string) => value.replace(/<\/?(?:table|tr|td)>/gi, '');
 
 function decoded(value: unknown) {
   return String(value || '')
@@ -27,27 +36,29 @@ function decoded(value: unknown) {
  * such as <p> and <div>. Faculty cards render through MathRenderer, so retain
  * only text/LaTeX here and never pass imported markup to the browser.
  */
-function importedMarkupToText(value: unknown): string {
+function importedMarkupToText(value: unknown, tablesAllowed = false): string {
   const source = String(value ?? '');
-  if (!htmlTagPattern.test(source)) return source;
+  if (!htmlTagPattern.test(tablesAllowed ? withoutBareTables(source) : source)) return source;
 
   return source
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+    .replace(tablesAllowed ? /<\/(?:p|div|li|h[1-6])\s*>/gi : /<\/(?:p|div|li|tr|h[1-6])\s*>/gi, '\n')
+    .replace(tablesAllowed ? /<(?!\/?(?:table|tr|td)>)[^>]*>/gi : /<[^>]*>/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
 function normalizeImportedQuestion<T extends QuestionLike>(question: T): T {
+  const tables = isUploadedQuestion(question);
   return {
     ...question,
-    question: importedMarkupToText(question.question),
-    solution: importedMarkupToText(question.solution),
-    correct_answer: importedMarkupToText(question.correct_answer),
+    question: importedMarkupToText(question.question, tables),
+    solution: importedMarkupToText(question.solution, tables),
+    correct_answer: importedMarkupToText(question.correct_answer, tables),
+    ...(question.passage ? { passage: importedMarkupToText(question.passage, tables) } : {}),
     options: question.options?.map((option) => ({
       ...option,
-      text: importedMarkupToText(option?.text),
+      text: importedMarkupToText(option?.text, tables),
     })),
   } as T;
 }
@@ -61,10 +72,12 @@ export function getTeacherVisibleQuestionIssue(question: QuestionLike): string |
   const fields: Array<[string, string]> = [
     ['question', decoded(question.question)],
     ['solution', decoded(question.solution)],
+    ['passage', decoded(question.passage)],
     ...(question.options || []).map((option, index) => [`option ${index + 1}`, decoded(option?.text)] as [string, string]),
   ];
 
-  for (const [field, value] of fields) {
+  for (const [field, text] of fields) {
+    const value = isUploadedQuestion(question) ? withoutBareTables(text) : text;
     if (!value) continue;
     if (htmlTagPattern.test(value) || /```/.test(value)) return `${field} contains raw HTML or source-code markup`;
     if (rawLatexPattern.test(value) && !mathDelimiterPattern.test(value)) return `${field} contains undelimited LaTeX source`;

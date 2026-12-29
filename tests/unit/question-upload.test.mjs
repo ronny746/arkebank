@@ -1,9 +1,9 @@
 // All questions here are invented for the tests; the repository is public.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkAcrossFile, checkRecord, isImageName, isPaperReady, portalNumber, sheetRowToRecord, sheetTextToHtml, toBankQuestion, UPLOAD_TYPE_CODES } from '../../src/lib/question-upload.ts';
+import { checkAcrossFile, checkRecord, isImageName, portalNumber, sheetRowToRecord, sheetTextToHtml, toBankQuestion, UPLOAD_TYPE_CODES, wholeCaseParts } from '../../src/lib/question-upload.ts';
 import { UPLOAD_CHAPTERS } from '../../src/lib/upload-chapters.ts';
-import { getQuestionTypeMatch, NUMERIC_ANSWER_PATTERN } from '../../src/lib/question-types.ts';
+import { getQuestionTypeMatch, UPLOADED_ONLY_TYPES, NUMERIC_ANSWER_PATTERN } from '../../src/lib/question-types.ts';
 import { renderContentToHtml } from '../../src/lib/math-html.ts';
 
 const base = { format_version: '1.0', question_id: 'M6-01-L1-001', lang: 'en', class_std: 'Class 6', subject: 'Mathematics', chapter_no: 1, topic: 'Patterns in Mathematics', sub_topic: 'Test', level: 'L1', question_type: 'vsa', marks: 2, question: 'Why?', answer: 'Because.', solution: 'Working.', status: 'draft' };
@@ -109,13 +109,31 @@ test('bank copies are found by the generator filters that already exist', () => 
   assert.equal(bank('tf').correct_option, 'B');
   assert.match(bank('num').correct_answer, new RegExp(NUMERIC_ANSWER_PATTERN));
   assert.deepEqual([bank('num').options, bank('num').correct_option], [[], '']);
-  assert.deepEqual(getQuestionTypeMatch('mcq').question_type, { $ne: bank('tf').question_type });
+  assert.ok(getQuestionTypeMatch('mcq').question_type.$nin.includes(bank('tf').question_type));
+  assert.deepEqual([...UPLOADED_ONLY_TYPES].sort(), UPLOAD_TYPE_CODES.filter((type) => type !== 'mcq').sort());
 });
 
-test('only types the generator prints correctly reach papers', () => {
-  const ready = UPLOAD_TYPE_CODES.filter((type) => isPaperReady(check({ question_type: type, ...VALID[type] }).question));
-  assert.deepEqual(ready, ['mcq', 'tf', 'ar', 'num']);
-  assert.equal(isPaperReady(check({ question_type: 'mcq', ...VALID.mcq, question: 'See <table><tr><td>1</td></tr></table>' }).question), false);
+test('bank copies of written types keep the model answer and never a letter', () => {
+  const bank = (type, extra = {}) => toBankQuestion(check({ question_type: type, ...VALID[type], ...extra }).question, (name) => name);
+  for (const type of UPLOAD_TYPE_CODES.filter((code) => !['mcq', 'msq', 'tf', 'ar'].includes(code))) {
+    const row = bank(type);
+    assert.equal(row.correct_option, '', type);
+    assert.ok(row.correct_answer, type);
+    assert.deepEqual(row.options, [], type);
+  }
+  assert.match(bank('msq').correct_option, /^[A-D](, ?[A-D])+$/);
+  assert.ok(bank('mat').items && bank('mat').matches);
+  assert.equal(bank('case').case_part, 1);
+});
+
+test('a case reaches papers only when every part is approved', () => {
+  const part = (n, extra = {}) => ({ ...check({ question_type: 'case', ...VALID.case, case_part: n, question_id: `M6-01-L1-00${n}` }).question, status: 'approved', ...extra });
+  assert.deepEqual(wholeCaseParts([part(2), part(1)]).map((row) => row.case_part), [1, 2]);
+  assert.deepEqual(wholeCaseParts([part(1), part(2, { status: 'checked' })]), []);
+  assert.deepEqual(wholeCaseParts([part(1), part(3)]), []);
+  assert.deepEqual(wholeCaseParts([part(1), part(2, { passage: 'Other' })]), []);
+  // Each language is a case of its own.
+  assert.equal(wholeCaseParts([part(1), part(1, { lang: 'hi', status: 'draft' })]).length, 1);
 });
 
 test('portal numbers are unique per question and shared by both languages', () => {

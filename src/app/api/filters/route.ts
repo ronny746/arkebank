@@ -3,7 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
 import { cached } from '@/lib/cache';
 import { QUESTION_TYPE_OPTIONS, withQuestionType } from '@/lib/question-types';
-import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
+import { ARKE_ORIGINAL_DATASET, UPLOAD_TYPE_CODES } from '@/lib/question-upload';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
 
 export async function GET(req: Request) {
@@ -106,7 +106,11 @@ export async function GET(req: Request) {
       // On a timeout (1 s) the format is listed anyway: offering a format is
       // harmless, while blocking the whole taxonomy response is not. Strict
       // numerical detection can need ~12 s to find a first match bank-wide.
-      const typeAvailability = await Promise.all(
+      // Uploaded questions use their own exact types; the dataset is small
+      // enough to list them directly.
+      const typeAvailability = dataset === ARKE_ORIGINAL_DATASET && formatScope !== 'assessment'
+        ? (await questionsCol.distinct('question_type', typeScope, { maxTimeMS: 5000 }).catch(() => [...UPLOAD_TYPE_CODES])).sort((a, b) => UPLOAD_TYPE_CODES.indexOf(a) - UPLOAD_TYPE_CODES.indexOf(b)).map((id) => ({ id, exists: true }))
+        : await Promise.all(
         QUESTION_TYPE_OPTIONS.filter((item) => item.id !== 'all').map(async (item) => ({
           id: item.id,
           exists: await questionsCol

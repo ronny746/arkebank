@@ -7264,3 +7264,43 @@ div.exam-list-card {
 .upload-list.is-loading { opacity: .6; }
 .upload-pages { justify-content: center; font-size: .84rem; }
 @media (max-width: 560px) { .upload-answer > div { grid-template-columns: 1fr; gap: 0; } }
+
+/* Uploaded Class 6-8 types on the printed paper. */
+.paper-case-block { display: grid; gap: 12px; break-inside: avoid; }
+.paper-case-passage { margin-right: 1px; padding: 10px 12px; border: 1px solid #94A3B8; font-size: .94rem; line-height: 1.55; color: #000; break-inside: avoid; break-after: avoid; }
+.paper-case-passage > b { display: block; margin-bottom: 4px; }
+.paper-match { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; font-size: .94rem; color: #000; }
+.paper-match ol { margin: 0; padding: 0; list-style: none; }
+.paper-match li { display: flex; gap: 8px; padding: 4px 0; }
+.paper-type-note { margin: 0; font-size: .8rem; font-style: italic; color: #374151; }
+.paper-drawing-space { margin: 8px 1px 0 0; border: 1px solid #94A3B8; break-inside: avoid; }
+.paper-answer-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 10px 0 4px; font-size: .86rem; color: #374151; }
+.paper-answer-line > i { flex: 1; border-bottom: 1px solid #6B7280; }
+.paper-numerical-answer small { display: block; }
+
+/* The passage of a case on question cards. */
+.case-passage-note { margin-bottom: 10px; padding: 10px 12px; border-radius: 8px; background: var(--bg-slate); font-size: .9rem; }
+.case-passage-note > b { font-size: .76rem; color: var(--text-muted); }
+
+/* Paper balance for uploaded questions: how many of each type, marks and level. */
+.upload-mix { display: grid; gap: 12px; margin-top: 16px; }
+.upload-mix h4 { margin: 0; font-size: 1rem; color: var(--primary-navy); }
+.upload-mix p, .upload-mix-note { margin: 0; font-size: .86rem; line-height: 1.5; color: var(--text-body); }
+.upload-mix .upload-mix-error { padding: 10px 12px; border-radius: 8px; background: #FEF3F2; color: #B42318; font-weight: 600; }
+.upload-mix-scroll { overflow-x: auto; border: 1px solid var(--card-border); border-radius: 10px; }
+.upload-mix-scroll.is-loading { opacity: .6; }
+.upload-mix table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.upload-mix :is(th, td) { padding: 8px 12px; border-bottom: 1px solid var(--card-border); text-align: left; white-space: nowrap; }
+.upload-mix tbody tr:last-child > * { border-bottom: 0; }
+.upload-mix thead th { background: var(--bg-slate); color: var(--text-muted); font-size: .78rem; }
+.upload-mix tbody th { font-weight: 700; color: var(--text-dark); white-space: normal; }
+.upload-mix tbody th small { display: block; font-weight: 500; color: var(--text-muted); }
+.upload-mix td label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.upload-mix input { width: 60px; min-height: 40px; padding: 0 8px; border: 1px solid var(--card-border-hover); border-radius: 8px; background: var(--bg-white); color: var(--text-dark); font: 700 .9rem var(--font-main); }
+.upload-mix input:focus-visible { outline: 2px solid var(--primary-navy); outline-offset: 1px; }
+.upload-mix-none { color: var(--text-muted); }
+.upload-mix-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; color: var(--primary-navy); }
+@media (max-width: 560px) { .upload-mix :is(th, td) { padding: 8px; } .upload-mix td label { flex-direction: column; align-items: flex-start; gap: 2px; } }
+.nta-written-answer { display: grid; gap: 6px; margin-top: 16px; font-size: .88rem; font-weight: 600; color: var(--text-body); }
+.nta-written-answer textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--card-border-hover); border-radius: 8px; background: var(--bg-white); color: var(--text-dark); font: 500 1rem/1.5 var(--font-main); resize: vertical; }
+.nta-option-image { max-width: 220px; max-height: 160px; object-fit: contain; }

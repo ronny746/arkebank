@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { t } from '@/lib/i18n';
 import { QuestionItem, PaperMetadata } from '@/types/paper';
 import MathRenderer from '../MathRenderer';
+import { answerWithUnit, drawingHeight, isCorrectOption, isUploadedQuestion, matchStem, questionBlock, shortAnswer } from '@/lib/uploaded-paper';
 
 interface PaperPrintableDocumentProps {
   metadata: PaperMetadata;
@@ -91,6 +92,180 @@ export default function PaperPrintableDocument({
       return key;
     }
     return key.toUpperCase();
+  };
+
+  const renderSectionHeadings = (idx: number) => {
+    const q = printableQuestions[idx];
+    const previous = printableQuestions[idx - 1];
+    const startsSubjectSection = hasMultipleSubjects && (idx === 0 || q.subject !== previous?.subject);
+    const startsPatternSection = Boolean(q.section) && (idx === 0 || q.section !== previous?.section || q.subject !== previous?.subject);
+    return (
+      <>
+        {startsSubjectSection && (
+          <div className="paper-subject-section-heading" role="heading" aria-level={3}>
+            <span>Subject</span>
+            <strong>{q.subject}</strong>
+          </div>
+        )}
+        {startsPatternSection && (
+          <div className="paper-pattern-section-heading" role="heading" aria-level={4}>
+            {t(q.section === 'B' ? 'paper.print.sectionB' : 'paper.print.sectionA')}
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderQuestion = (idx: number) => {
+    const q = printableQuestions[idx];
+    const qNumber = idx + 1;
+    const qMarks = Number(q.marks) || 4;
+    const configuredNegativeMark = Number(q.negative_marks);
+    const qNeg = Number.isFinite(configuredNegativeMark) ? configuredNegativeMark : 1;
+    const uploaded = isUploadedQuestion(q);
+    const type = uploaded ? q.question_type : undefined;
+
+    return (
+      <div className="paper-question-block">
+      {/* Question Header Line */}
+      <div className="paper-q-header">
+        <div className="paper-q-num-box">
+          <span className="paper-q-num">Q{qNumber}.</span>
+          {isSolutions && q.topic && (
+            <span className="paper-q-topic">[{q.topic}]</span>
+          )}
+        </div>
+        <div className="paper-q-marks-box">
+          <span className="marks-badge">{qNeg > 0 ? `[${qMarks} M | -${qNeg}]` : `[${qMarks} M]`}</span>
+        </div>
+      </div>
+
+      {/* Question Body */}
+      <div className="paper-q-body">
+        <MathRenderer content={type === 'mat' ? matchStem(q) : q.question} />
+
+        {/* Question Diagram / Image */}
+        {q.question_image && (
+          <div className="paper-q-image-container">
+            <img
+              src={q.question_image}
+              alt={`Question ${qNumber} diagram`}
+              className="paper-diagram-img"
+              onClick={() => onImageZoom && onImageZoom(q.question_image || '', `Question ${qNumber} Diagram`)}
+            />
+          </div>
+        )}
+      </div>
+
+      {type === 'mat' && (
+        <div className="paper-match">
+          <ol>{Object.entries(q.items || {}).map(([key, text]) => <li key={key}><b>{key}.</b><MathRenderer content={text} inline /></li>)}</ol>
+          <ol>{Object.entries(q.matches || {}).map(([key, text]) => <li key={key}><b>{key}.</b><MathRenderer content={text} inline /></li>)}</ol>
+        </div>
+      )}
+      {type === 'msq' && <p className="paper-type-note">{t(q.lang === 'hi' ? 'paper.print.multi.hi' : 'paper.print.multi.en')}</p>}
+      {type === 'draw' && !isSolutions && <div className="paper-drawing-space" style={{ height: `${drawingHeight(qMarks)}mm` }} />}
+
+      {/* Options Grid */}
+      {(() => {
+        const hasValidOptions = Array.isArray(q.options) && q.options.some((opt) => (opt.text && opt.text.trim().length > 0) || (opt.image && opt.image.trim().length > 0));
+        if (hasValidOptions) {
+          return (
+        <div className={`paper-options-grid grid-${columnsMode === "2-col" && optionsLayout === "4-col" ? "2-col" : optionsLayout}`}>
+          {q.options?.map((opt) => {
+            const displayKey = formatOptionKey(opt.key);
+            const isCorrect = isSolutions && isCorrectOption(q, opt.key);
+
+            return (
+              <div
+                key={opt.key}
+                className={`paper-option-item ${isCorrect ? 'option-correct-highlight' : ''}`}
+              >
+                <span className={`option-letter-badge ${isCorrect ? 'badge-correct' : ''}`}>
+                  ({displayKey})
+                </span>
+                <div className="option-content-text">
+                  {opt.text && <MathRenderer content={opt.text} inline />}
+                  {opt.image && (
+                    <div className="option-img-wrap">
+                      <img
+                        src={opt.image}
+                        alt={`Option ${displayKey}`}
+                        className="paper-option-img"
+                        onClick={() => onImageZoom && onImageZoom(opt.image || '', `Option (${displayKey}) Diagram`)}
+                      />
+                    </div>
+                  )}
+                </div>
+                {isCorrect && (
+                  <span className="correct-check-icon">✓ Correct</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+          );
+        } else {
+          // Drawing has its own box and a blank is filled in the sentence.
+          if (!isSolutions && (type === 'draw' || type === 'fib')) return null;
+          if (!isSolutions && type) {
+            return (
+              <div className="paper-answer-line">
+                <span>{t('paper.print.answerLine')}</span>
+                {type === 'mat' ? Object.keys(q.items || {}).map((key) => <span key={key}>{key} – ______</span>) : <><i />{q.unit && <span>{q.unit}</span>}</>}
+              </div>
+            );
+          }
+          return !isSolutions ? (
+            <div className="paper-subjective-space" style={{ margin: '8px 0', fontSize: '0.84rem', color: '#64748B' }}>
+              <span>Ans: ____________________________________________________________________</span>
+            </div>
+          ) : q.correct_answer ? (
+            <div className="paper-numerical-answer" style={{ margin: '6px 0', fontSize: '0.86rem', color: '#047857' }}>
+              {uploaded ? <>
+                <b>{t('paper.print.answer')}</b> <MathRenderer content={answerWithUnit(q)} />
+                {q.also_accept?.length ? <small>{t('paper.print.alsoAccept')} <MathRenderer content={q.also_accept.join('; ')} inline /></small> : null}
+              </> : <><b>Correct Answer:</b> <MathRenderer content={String(q.correct_answer)} inline /></>}
+            </div>
+          ) : null;
+        }
+      })()}
+
+      {/* Step-by-Step Solution & Explanation (Only in Solutions Booklet Mode) */}
+      {isSolutions && (
+        <div className="paper-solution-box">
+          <div className="solution-box-header">
+            {uploaded ? <span className="sol-heading">{t('paper.print.solution')}</span> : <>
+              <span className="sol-badge">
+                Correct: Option ({formatOptionKey(q.correct_option || q.correct_answer || '')})
+              </span>
+              <span className="sol-heading">Step-by-Step Editorial Solution</span>
+            </>}
+          </div>
+          <div className="solution-box-body">
+            {q.solution ? (
+              <MathRenderer content={q.solution} />
+            ) : (
+              <p className="no-sol-text">
+                Correct answer confirmed as Option ({formatOptionKey(q.correct_option || q.correct_answer || '')}).
+              </p>
+            )}
+
+            {q.solution_image && (
+              <div className="paper-sol-image-container">
+                <img
+                  src={q.solution_image}
+                  alt={`Solution diagram for Q${qNumber}`}
+                  className="paper-diagram-img"
+                  onClick={() => onImageZoom && onImageZoom(q.solution_image || '', `Solution ${qNumber} Diagram`)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      </div>
+    );
   };
 
   return (
@@ -192,12 +367,15 @@ export default function PaperPrintableDocument({
           <div className="matrix-title">QUICK ANSWER KEY GRID</div>
           <div className="matrix-grid">
             {printableQuestions.map((q, idx) => {
+              const uploaded = isUploadedQuestion(q);
+              const short = uploaded ? shortAnswer(q, formatOptionKey) : null;
               const rawOpt = q.correct_option || q.correct_answer || '-';
-              const formattedOpt = formatOptionKey(rawOpt);
+              const formattedOpt = uploaded ? short : formatOptionKey(rawOpt);
               return (
                 <div key={`${q._id || q.id}-${idx}`} className="matrix-cell">
                   <span className="cell-num">Q{idx + 1}</span>
-                  <span className="cell-opt">({formattedOpt})</span>
+                  {/* A model answer is too long for the grid; it is printed with its question. */}
+                  <span className="cell-opt">{formattedOpt === null ? t('paper.print.seeBelow') : `(${formattedOpt})`}</span>
                 </div>
               );
             })}
@@ -208,145 +386,21 @@ export default function PaperPrintableDocument({
       {/* Questions Flow (Single Column or Dual Column Layout) */}
       <div className={`paper-questions-flow cols-${columnsMode}`}>
         {printableQuestions.map((q, idx) => {
-          const qNumber = idx + 1;
-          const qMarks = Number(q.marks) || 4;
-          const configuredNegativeMark = Number(q.negative_marks);
-          const qNeg = Number.isFinite(configuredNegativeMark) ? configuredNegativeMark : 1;
-          const startsSubjectSection = hasMultipleSubjects && (idx === 0 || q.subject !== printableQuestions[idx - 1]?.subject);
-          const previous = printableQuestions[idx - 1];
-          const startsPatternSection = Boolean(q.section) && (idx === 0 || q.section !== previous?.section || q.subject !== previous?.subject);
-
+          const [first, last] = questionBlock(printableQuestions, idx);
+          // The first part prints the whole case.
+          if (idx !== first) return null;
           return (
             <React.Fragment key={`${q._id || q.id}-${idx}`}>
-              {startsSubjectSection && (
-                <div className="paper-subject-section-heading" role="heading" aria-level={3}>
-                  <span>Subject</span>
-                  <strong>{q.subject}</strong>
-                </div>
-              )}
-              {startsPatternSection && (
-                <div className="paper-pattern-section-heading" role="heading" aria-level={4}>
-                  {t(q.section === 'B' ? 'paper.print.sectionB' : 'paper.print.sectionA')}
-                </div>
-              )}
-              <div className="paper-question-block">
-              {/* Question Header Line */}
-              <div className="paper-q-header">
-                <div className="paper-q-num-box">
-                  <span className="paper-q-num">Q{qNumber}.</span>
-                  {isSolutions && q.topic && (
-                    <span className="paper-q-topic">[{q.topic}]</span>
-                  )}
-                </div>
-                <div className="paper-q-marks-box">
-                  <span className="marks-badge">{qNeg > 0 ? `[${qMarks} M | -${qNeg}]` : `[${qMarks} M]`}</span>
-                </div>
-              </div>
-
-              {/* Question Body */}
-              <div className="paper-q-body">
-                <MathRenderer content={q.question} />
-
-                {/* Question Diagram / Image */}
-                {q.question_image && (
-                  <div className="paper-q-image-container">
-                    <img
-                      src={q.question_image}
-                      alt={`Question ${qNumber} diagram`}
-                      className="paper-diagram-img"
-                      onClick={() => onImageZoom && onImageZoom(q.question_image || '', `Question ${qNumber} Diagram`)}
-                    />
+              {renderSectionHeadings(idx)}
+              {q.passage ? (
+                <section className="paper-case-block">
+                  <div className="paper-case-passage">
+                    <b>{t(q.lang === 'hi' ? 'paper.print.case.hi' : 'paper.print.case.en', { from: first + 1, to: last + 1 })}</b>
+                    <MathRenderer content={q.passage} />
                   </div>
-                )}
-              </div>
-
-              {/* Options Grid */}
-              {(() => {
-                const hasValidOptions = Array.isArray(q.options) && q.options.some((opt) => (opt.text && opt.text.trim().length > 0) || (opt.image && opt.image.trim().length > 0));
-                if (hasValidOptions) {
-                  return (
-                <div className={`paper-options-grid grid-${columnsMode === "2-col" && optionsLayout === "4-col" ? "2-col" : optionsLayout}`}>
-                  {q.options?.map((opt) => {
-                    const displayKey = formatOptionKey(opt.key);
-                    const isCorrect = isSolutions && (
-                      (q.correct_option && q.correct_option.toLowerCase() === opt.key?.toLowerCase()) ||
-                      (q.correct_answer && q.correct_answer.toLowerCase() === opt.key?.toLowerCase())
-                    );
-
-                    return (
-                      <div
-                        key={opt.key}
-                        className={`paper-option-item ${isCorrect ? 'option-correct-highlight' : ''}`}
-                      >
-                        <span className={`option-letter-badge ${isCorrect ? 'badge-correct' : ''}`}>
-                          ({displayKey})
-                        </span>
-                        <div className="option-content-text">
-                          {opt.text && <MathRenderer content={opt.text} inline />}
-                          {opt.image && (
-                            <div className="option-img-wrap">
-                              <img
-                                src={opt.image}
-                                alt={`Option ${displayKey}`}
-                                className="paper-option-img"
-                                onClick={() => onImageZoom && onImageZoom(opt.image || '', `Option (${displayKey}) Diagram`)}
-                              />
-                            </div>
-                          )}
-                        </div>
-                        {isCorrect && (
-                          <span className="correct-check-icon">✓ Correct</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                  );
-                } else {
-                  return !isSolutions ? (
-                    <div className="paper-subjective-space" style={{ margin: '8px 0', fontSize: '0.84rem', color: '#64748B' }}>
-                      <span>Ans: ____________________________________________________________________</span>
-                    </div>
-                  ) : q.correct_answer ? (
-                    <div className="paper-numerical-answer" style={{ margin: '6px 0', fontSize: '0.86rem', color: '#047857' }}>
-                      <b>Correct Answer:</b> <MathRenderer content={String(q.correct_answer)} inline />
-                    </div>
-                  ) : null;
-                }
-              })()}
-
-              {/* Step-by-Step Solution & Explanation (Only in Solutions Booklet Mode) */}
-              {isSolutions && (
-                <div className="paper-solution-box">
-                  <div className="solution-box-header">
-                    <span className="sol-badge">
-                      Correct: Option ({formatOptionKey(q.correct_option || q.correct_answer || '')})
-                    </span>
-                    <span className="sol-heading">Step-by-Step Editorial Solution</span>
-                  </div>
-                  <div className="solution-box-body">
-                    {q.solution ? (
-                      <MathRenderer content={q.solution} />
-                    ) : (
-                      <p className="no-sol-text">
-                        Correct answer confirmed as Option ({formatOptionKey(q.correct_option || q.correct_answer || '')}).
-                      </p>
-                    )}
-
-                    {q.solution_image && (
-                      <div className="paper-sol-image-container">
-                        <img
-                          src={q.solution_image}
-                          alt={`Solution diagram for Q${qNumber}`}
-                          className="paper-diagram-img"
-                          onClick={() => onImageZoom && onImageZoom(q.solution_image || '', `Solution ${qNumber} Diagram`)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-              </div>
+                  {printableQuestions.slice(first, last + 1).map((part, offset) => <React.Fragment key={part._id || part.id}>{renderQuestion(first + offset)}</React.Fragment>)}
+                </section>
+              ) : renderQuestion(idx)}
             </React.Fragment>
           );
         })}

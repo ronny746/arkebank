@@ -4,6 +4,8 @@ import { extractAndVerifyToken } from '@/lib/auth-token';
 import { getTeacherVisibleQuestionIssue, keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { pairingIdCandidates, questionIdVariants } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
+import { NO_CASE_PARTS } from '@/lib/question-types';
+import { isUploadedQuestion, uploadFieldsOf } from '@/lib/uploaded-paper';
 
 // Paper questions arrive from the browser; treat every field as untrusted.
 type IncomingQuestion = Record<string, unknown>;
@@ -68,16 +70,18 @@ export async function POST(req: Request) {
           match = await questionsCol.findOne(scoped(pairQuery, text(q.dataset)));
         }
 
-        // 2. If no direct pair, find same subject, topic, difficulty
-        if (!match && text(q.subject)) {
-          const query: Record<string, unknown> = { subject: q.subject, lang: targetLang };
+        // 2. If no direct pair, find same subject, topic, difficulty. An uploaded
+        // question has its own type and marks, so a different question cannot
+        // stand in for it.
+        if (!match && !isUploadedQuestion(q) && text(q.subject)) {
+          const query: Record<string, unknown> = { ...NO_CASE_PARTS, subject: q.subject, lang: targetLang };
           if (text(q.topic)) query.topic = q.topic;
           if (typeof q.difficulty === 'string' || typeof q.difficulty === 'number') query.difficulty = String(q.difficulty);
 
           match = await questionsCol.findOne(scoped(query));
 
           if (!match) {
-            match = await questionsCol.findOne(scoped({ subject: q.subject, lang: targetLang }));
+            match = await questionsCol.findOne(scoped({ ...NO_CASE_PARTS, subject: q.subject, lang: targetLang }));
           }
         }
 
@@ -118,11 +122,24 @@ export async function POST(req: Request) {
           correct_answer: safeMatch.correct_answer,
           solution: safeMatch.solution || '',
           solution_image: safeMatch.solution_image || '',
+          ...uploadFieldsOf(safeMatch),
           marks: q.marks || 4,
-          negative_marks: q.negative_marks || 1,
+          // 0 is a real choice: most school papers have no penalty.
+          negative_marks: q.negative_marks ?? 1,
         };
       })());
     }
+
+    // A case changes language as a whole or not at all: its parts share one
+    // printed passage.
+    const caseKey = (q: IncomingQuestion) => (isUploadedQuestion(q) && text(q.case_id) ? `${q.case_id}|${q.lang}` : null);
+    const incoming = questions as IncomingQuestion[];
+    const incomplete = new Set(incoming.filter((q, index) => updatedQuestions[index]?.lang !== targetLang).map(caseKey).filter(Boolean));
+    incoming.forEach((q, index) => {
+      if (!incomplete.has(caseKey(q)) || updatedQuestions[index] === q) return;
+      updatedQuestions[index] = q;
+      unmatchedCount += 1;
+    });
 
     const visibleQuestions = updatedQuestions.filter(Boolean);
     if (visibleQuestions.length !== questions.length) {
