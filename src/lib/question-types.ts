@@ -7,7 +7,7 @@ export const QUESTION_TYPE_OPTIONS = [
 ] as const;
 
 /**
- * Types that only uploaded Class 6-8 questions have. `mcq` is missing because
+ * Types that only uploaded Class 6-12 questions have. `mcq` is missing because
  * every bank uses it. A unit test keeps this list equal to the upload format.
  */
 export const UPLOADED_ONLY_TYPES = ['msq', 'tf', 'fib', 'mat', 'ar', 'vsa', 'sa', 'la', 'case', 'pic', 'err', 'puz', 'num', 'ord', 'sort', 'lab', 'draw', 'act'] as const;

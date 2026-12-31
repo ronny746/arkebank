@@ -1,7 +1,7 @@
 // All questions here are invented for the tests; the repository is public.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkAcrossFile, checkRecord, isImageName, portalNumber, sheetRowToRecord, sheetTextToHtml, toBankQuestion, UPLOAD_TYPE_CODES, wholeCaseParts } from '../../src/lib/question-upload.ts';
+import { checkAcrossFile, checkRecord, isImageName, isUploadKey, portalNumber, sheetRowToRecord, sheetTextToHtml, toBankQuestion, UPLOAD_TYPE_CODES, wholeCaseParts } from '../../src/lib/question-upload.ts';
 import { UPLOAD_CHAPTERS } from '../../src/lib/upload-chapters.ts';
 import { getQuestionTypeMatch, UPLOADED_ONLY_TYPES, NUMERIC_ANSWER_PATTERN } from '../../src/lib/question-types.ts';
 import { renderContentToHtml } from '../../src/lib/math-html.ts';
@@ -152,4 +152,33 @@ test('very long answers are checked in linear time', () => {
   assert.ok(codes({ question_type: 'lab', question_image: 'a.png', answer: `P=a${spaces}b` }).includes('too_long'));
   assert.ok(codes({ question_type: 'ord', question: `P.${spaces}x`, answer: 'P' }).includes('too_long'));
   assert.ok(performance.now() - started < 500);
+});
+
+test('Class 9 to 12: longer class numbers and the science subjects', () => {
+  const record = (id, class_std, subject, chapter_no, topic, extra = {}) => checkRecord({ ...base, question_id: id, class_std, subject, chapter_no, topic, ...extra }, UPLOAD_CHAPTERS);
+  const good = [
+    ['M9-03-L1-001', 'Class 9', 'Mathematics', 3, 'The World of Numbers'],
+    ['S10-13-L1-001', 'Class 10', 'Science', 13, 'Our Environment'],
+    ['P11-07-L1-001', 'Class 11', 'Physics', 7, 'Gravitation'],
+    ['C12-04-L1-001', 'Class 12', 'Chemistry', 4, 'The d- and f-Block Elements'],
+    ['B12-13-L1-001', 'Class 12', 'Biology', 13, 'Biodiversity and Conservation'],
+  ];
+  for (const row of good) {
+    assert.deepEqual(record(...row).errors, [], row[0]);
+    assert.equal(isUploadKey(`${row[0]}_hi`), true);
+  }
+  const code = (...row) => record(...row).errors.map((error) => error.code);
+  assert.deepEqual(code('C11-07-L1-001', 'Class 11', 'Physics', 7, 'Gravitation'), ['id_mismatch']);
+  assert.deepEqual(code('M13-03-L1-001', 'Class 9', 'Mathematics', 3, 'The World of Numbers'), ['id_format']);
+  assert.deepEqual(code('P9-01-L1-001', 'Class 9', 'Physics', 1, 'Units and Measurements'), ['not_in_list']);
+  assert.deepEqual(record('B11-08-L1-001', 'Class 11', 'Biology', 8, 'Cell: The Unit of Life', { question_type: 'case', ...VALID.case, case_id: 'B11-08-C01', marks: 1 }).errors.filter((error) => error.field === 'case_id'), []);
+  assert.equal(isUploadKey('M13-01-L1-001_en'), false);
+  assert.equal(isUploadKey('M6-01-L1-001'), false);
+});
+
+test('portal numbers never clash and the old ones do not move', () => {
+  assert.equal(portalNumber('M6-01-L1-001'), 9160110001);
+  assert.equal(portalNumber('S8-13-L3-1000'), 9281331000);
+  const numbers = Object.entries(UPLOAD_CHAPTERS).flatMap(([name, subjects]) => Object.entries(subjects).flatMap(([subject, list]) => Object.keys(list).flatMap((no) => ['1', '2', '3'].flatMap((level) => ['001', '100', '1000'].map((n) => portalNumber(`${subject[0]}${name.slice(6)}-${no.padStart(2, '0')}-L${level}-${n}`))))));
+  assert.equal(new Set(numbers).size, numbers.length);
 });

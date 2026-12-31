@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 import UploadImportPanel from './UploadImportPanel';
 import UploadReviewPanel from './UploadReviewPanel';
 
-/** Class 6-8 question upload (format v1.0): check a file, import it, then review and approve. */
+/** Class 6-12 question upload (format v1.0): check a file, import it, then review and approve. */
 export default function QuestionUploadView({ showToast }: { showToast: (message: string) => void }) {
   const [version, setVersion] = useState(0);
   return (

@@ -60,12 +60,7 @@ export async function GET(req: Request) {
       // Foundation classes stay selectable before their first content batch is
       // ingested, so the data team does not need a UI deployment to activate
       // Class 6–8 content later.
-      // The uploaded ARKE questions exist only for Class 6–8. Exam buckets stay
-      // listed so a competitive paper is never switched to a school class.
-      const offeredClasses = dataset === ARKE_ORIGINAL_DATASET
-        ? standardPriority.filter((item) => !['Class 9', 'Class 10', 'Class 11', 'Class 12'].includes(item))
-        : [...standardPriority, ...dynamicClasses];
-      const sortedClasses = Array.from(new Set(offeredClasses)).sort((a, b) => {
+      const sortedClasses = Array.from(new Set([...standardPriority, ...dynamicClasses])).sort((a, b) => {
         const idxA = standardPriority.indexOf(a);
         const idxB = standardPriority.indexOf(b);
         if (idxA !== -1 && idxB !== -1) return idxA - idxB;
@@ -80,11 +75,11 @@ export async function GET(req: Request) {
         syllabusQuery.class_std = class_std;
       }
       const questionScope: Record<string, unknown> = {};
-      applyTenantDatasetScope(questionScope, authUser.tenantId, dataset);
       // Competitive full/part tests cover Class 11 + 12 material. Their
       // dedicated JA/JM/NEET buckets are retained, but are not the only
       // source because many valid hard questions live in the class buckets.
       const competitiveSource = formatScope === 'assessment' && ['JA', 'JM', 'NEET', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(class_std || '');
+      applyTenantDatasetScope(questionScope, authUser.tenantId, dataset, competitiveSource ? [ARKE_ORIGINAL_DATASET] : []);
       if (class_std && class_std !== 'all') questionScope.class_std = competitiveSource
         ? { $in: [...new Set([class_std, 'Class 11', 'Class 12'])] }
         : class_std;

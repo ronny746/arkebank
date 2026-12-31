@@ -5,6 +5,7 @@ import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { pairingIdCandidates } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
 import { NO_CASE_PARTS } from '@/lib/question-types';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { isUploadedQuestion, uploadFieldsOf } from '@/lib/uploaded-paper';
 
 export async function POST(req: Request) {
@@ -30,7 +31,8 @@ export async function POST(req: Request) {
     const { db } = await connectToDatabase();
     const questionsCol = db.collection('questions');
 
-    const scoped = (query: Record<string, unknown>, dataset?: unknown) => applyTenantDatasetScope(query, authUser.tenantId, dataset);
+    // Only an uploaded question may turn into another uploaded one.
+    const scoped = (query: Record<string, unknown>, dataset?: unknown) => applyTenantDatasetScope(query, authUser.tenantId, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
 
     // An uploaded question has its own type and marks: only its real translation will do.
     const uploaded = isUploadedQuestion(body);

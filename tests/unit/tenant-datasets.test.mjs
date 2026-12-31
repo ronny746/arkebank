@@ -12,6 +12,14 @@ test('ARKE explicitly requesting TestlyPro matches nothing', () => {
   assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'testlypro'), { dataset: { $in: [] } });
 });
 
+test('a JEE or NEET query can also leave out uploaded questions', () => {
+  assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'all', ['arke_original']), { dataset: { $nin: ['testlypro', 'arke_original'] } });
+  assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'arke_original', ['arke_original']), { dataset: { $in: [] } });
+  assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'core_en_hi', ['arke_original']), { dataset: 'core_en_hi' });
+  // Only that one query: the portal's own list is untouched.
+  assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'arke_original'), { dataset: 'arke_original' });
+});
+
 test('ARKE can still pick its visible datasets', () => {
   assert.deepEqual(applyTenantDatasetScope({}, 'arke', 'core_en_hi'), { dataset: 'core_en_hi' });
 });

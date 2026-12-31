@@ -1,4 +1,4 @@
-// Class 6-8 question upload format v1.0: reading an Excel row, checking a
+// Class 6-12 question upload format v1.0: reading an Excel row, checking a
 // record, and turning an approved record into a bank question.
 //
 // Pure and import-free on purpose: the browser runs it to show mistakes before
@@ -179,7 +179,12 @@ export function sheetRowToRecord(row: Record<string, unknown>): { record: Record
 
 // Four digits only from 1000 up, so 001 and 0001 cannot be two questions with
 // the same portal number.
-const ID_PATTERN = /^([MS])([678])-(\d{2})-L([123])-(\d{3}|[1-9]\d{3})$/;
+const ID_START = '([MSPCB])([6-9]|1[0-2])-(\\d{2})';
+const ID_PATTERN = new RegExp(`^${ID_START}-L([123])-(\\d{3}|[1-9]\\d{3})$`);
+const CASE_ID_PATTERN = new RegExp(`^${ID_START}-C\\d{2,3}$`);
+// The digit that stands for the subject letter in a portal number. Never
+// change or reuse one: stored questions and saved papers carry these numbers.
+const SUBJECT_DIGITS: Record<string, number> = { M: 1, S: 2, P: 3, C: 4, B: 5 };
 const IMAGE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,118}\.(?:png|jpe?g)$/i;
 export const isImageName = (value: unknown): value is string => typeof value === 'string' && IMAGE_PATTERN.test(value);
 
@@ -320,7 +325,7 @@ export function checkRecord(input: unknown, chapters: ChapterList): CheckResult 
   const passage = read('passage', 20000);
   const casePart = Number(clean(source.case_part));
   if (type === 'case') {
-    if (!/^[MS][678]-\d{2}-C\d{2,3}$/.test(caseId) || !passage || !(Number.isInteger(casePart) && casePart >= 1 && casePart <= 10)) fail('case_fields', 'case_id', caseId);
+    if (!CASE_ID_PATTERN.test(caseId) || !passage || !(Number.isInteger(casePart) && casePart >= 1 && casePart <= 10)) fail('case_fields', 'case_id', caseId);
   } else if (type && (caseId || passage || clean(source.case_part))) fail('case_only', 'case_id', caseId);
 
   const skill = read('skill', 60);
@@ -394,7 +399,7 @@ export function checkAcrossFile(questions: Array<UploadedQuestion | null>): Map<
 /* ------------------------------------------------------------------ */
 
 export const uploadKey = (question: Pick<UploadedQuestion, 'question_id' | 'lang'>) => `${question.question_id}_${question.lang}`;
-export const isUploadKey = (value: unknown): value is string => typeof value === 'string' && /^[MS][678]-\d{2}-L[123]-(?:\d{3}|[1-9]\d{3})_(?:en|hi)$/.test(value);
+export const isUploadKey = (value: unknown): value is string => typeof value === 'string' && /_(?:en|hi)$/.test(value) && ID_PATTERN.test(value.slice(0, -3));
 export const bankIdFor = (key: string) => `arke_${key}`;
 
 /**
@@ -405,7 +410,7 @@ export const bankIdFor = (key: string) => `arke_${key}`;
 export function portalNumber(questionId: string): number {
   const id = ID_PATTERN.exec(questionId);
   if (!id) throw new Error('Invalid question id');
-  return Number(`9${id[1] === 'M' ? 1 : 2}${id[2]}${id[3]}${id[4]}${id[5].padStart(4, '0')}`);
+  return Number(`9${SUBJECT_DIGITS[id[1]]}${id[2]}${id[3]}${id[4]}${id[5].padStart(4, '0')}`);
 }
 
 export const imagesOf = (question: UploadedQuestion): string[] => [

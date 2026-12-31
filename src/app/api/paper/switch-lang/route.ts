@@ -5,6 +5,7 @@ import { getTeacherVisibleQuestionIssue, keepTeacherSafeQuestions } from '@/lib/
 import { pairingIdCandidates, questionIdVariants } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
 import { NO_CASE_PARTS } from '@/lib/question-types';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { isUploadedQuestion, uploadFieldsOf } from '@/lib/uploaded-paper';
 
 // Paper questions arrive from the browser; treat every field as untrusted.
@@ -45,9 +46,10 @@ export async function POST(req: Request) {
       (questions as IncomingQuestion[]).filter((q) => q?.lang === targetLang).map((q) => String(q._id || q.id)),
     );
     let unmatchedCount = 0;
+    // Only an uploaded question may turn into another uploaded one.
     const scoped = (query: Record<string, unknown>, dataset?: unknown) => {
       const variants = questionIdVariants([...usedIds]);
-      return applyTenantDatasetScope(variants.length ? { ...query, _id: { $nin: variants } } : query, authUser.tenantId, dataset);
+      return applyTenantDatasetScope(variants.length ? { ...query, _id: { $nin: variants } } : query, authUser.tenantId, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
     };
     const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 

@@ -37,7 +37,7 @@ export interface QuestionItem {
   section?: string;
   dataset?: string;
   question_type?: string;
-  /** Uploaded Class 6-8 questions only. */
+  /** Uploaded Class 6-12 questions only. */
   case_id?: string | null;
   case_part?: number | null;
   passage?: string | null;

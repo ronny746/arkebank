@@ -5,6 +5,7 @@ import { extractAndVerifyToken } from '@/lib/auth-token';
 import { withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 
 export async function GET(req: Request) {
   return listQuestions(req, new URL(req.url).searchParams);
@@ -88,10 +89,10 @@ async function listQuestions(req: Request, searchParams: URLSearchParams) {
     const subTopics = searchParams.getAll('sub_topic').filter(Boolean);
 
     const query: any = {};
-    applyTenantDatasetScope(query, authUser.tenantId, dataset);
-
     const isCompetitiveAssessment = format_scope === 'assessment'
       && ['JA', 'JM', 'NEET', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(class_std || '');
+    // Uploaded questions have school marks and no penalty: not for JEE or NEET.
+    applyTenantDatasetScope(query, authUser.tenantId, dataset, isCompetitiveAssessment ? [ARKE_ORIGINAL_DATASET] : []);
 
     if (class_std && class_std !== 'all') {
       // Competitive papers are configured by exam, while their source questions

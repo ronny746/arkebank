@@ -1484,6 +1484,7 @@ export default function PaperGeneratorView({
           topic: currentQ.topic,
           difficulty: currentQ.difficulty,
           lang: currentQ.lang,
+          dataset: currentQ.dataset,
           excludeIds,
         }),
       });
@@ -1859,7 +1860,7 @@ export default function PaperGeneratorView({
     .filter((source) => !tenant.hiddenDatasets.includes(source.id))
     .map((source) => (source.id === 'arke_original' ? { ...source, count: arkeOriginalCount } : source));
   const allVisibleCount = visibleBankDatasets.reduce((sum, source) => sum + source.count, 0);
-  // ARKE Original only has Class 6–8, which some other datasets lack. Put the
+  // ARKE Original has Class 6–8, which some other datasets lack. Put the
   // teacher's own class back when they leave that tab.
   const classBeforeArkeRef = useRef('');
   const chooseBankDataset = (next: BankDataset) => {

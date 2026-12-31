@@ -1,4 +1,4 @@
-// NCERT chapters accepted by the Class 6-8 upload format (template v1.0, Chapters tab).
+// NCERT 2026-27 chapters accepted by the Class 6-12 upload format (template Chapters tab).
 // The number and the name must both match, so a typo cannot create a new chapter.
 export const UPLOAD_CHAPTERS: Record<string, Record<string, Record<number, string>>> = {
   "Class 6": {
@@ -93,6 +93,198 @@ export const UPLOAD_CHAPTERS: Record<string, Record<string, Record<number, strin
       "11": "Keeping Time with the Skies",
       "12": "How Nature Works in Harmony",
       "13": "Our Home: Earth, a Unique Life Sustaining Planet"
+    }
+  },
+  "Class 9": {
+    "Mathematics": {
+      "1": "Orienting Yourself: The Use of Coordinates",
+      "2": "Introduction to Linear Polynomials",
+      "3": "The World of Numbers",
+      "4": "Exploring Algebraic Identities",
+      "5": "I'm Up and Down, and Round and Round",
+      "6": "Measuring Space: Perimeter and Area",
+      "7": "The Mathematics of Maybe: Introduction to Probability",
+      "8": "Predicting What Comes Next: Exploring Sequences and Progressions",
+      "9": "Propositions and Their Converses",
+      "10": "How Quantities Combine: Understanding Data",
+      "11": "The World of Algorithms",
+      "12": "Quadrilaterals",
+      "13": "Two Variables, One Line",
+      "14": "Math of Space: Surface Area and Volume"
+    },
+    "Science": {
+      "1": "Exploration: Entering the World of Secondary Science",
+      "2": "Cell: The Building Block of Life",
+      "3": "Tissues in Action",
+      "4": "Describing Motion Around Us",
+      "5": "Exploring Mixtures and their Separation",
+      "6": "How Forces Affect Motion",
+      "7": "Work, Energy, and Simple Machines",
+      "8": "Journey Inside the Atom",
+      "9": "Atomic Foundations of Matter",
+      "10": "Sound Waves: Characteristics and Applications",
+      "11": "Reproduction: How Life Continues",
+      "12": "Patterns in Life: Diversity and Classification",
+      "13": "Earth as a System: Energy, Matter, and Life"
+    }
+  },
+  "Class 10": {
+    "Mathematics": {
+      "1": "Real Numbers",
+      "2": "Polynomials",
+      "3": "Pair of Linear Equations in Two Variables",
+      "4": "Quadratic Equations",
+      "5": "Arithmetic Progressions",
+      "6": "Triangles",
+      "7": "Coordinate Geometry",
+      "8": "Introduction to Trigonometry",
+      "9": "Some Applications of Trigonometry",
+      "10": "Circles",
+      "11": "Areas Related to Circles",
+      "12": "Surface Areas and Volumes",
+      "13": "Statistics",
+      "14": "Probability"
+    },
+    "Science": {
+      "1": "Chemical Reactions and Equations",
+      "2": "Acids, Bases and Salts",
+      "3": "Metals and Non-metals",
+      "4": "Carbon and its Compounds",
+      "5": "Life Processes",
+      "6": "Control and Coordination",
+      "7": "How do Organisms Reproduce?",
+      "8": "Heredity",
+      "9": "Light - Reflection and Refraction",
+      "10": "The Human Eye and the Colourful World",
+      "11": "Electricity",
+      "12": "Magnetic Effects of Electric Current",
+      "13": "Our Environment"
+    }
+  },
+  "Class 11": {
+    "Physics": {
+      "1": "Units and Measurements",
+      "2": "Motion in a Straight Line",
+      "3": "Motion in a Plane",
+      "4": "Laws of Motion",
+      "5": "Work, Energy and Power",
+      "6": "System of Particles and Rotational Motion",
+      "7": "Gravitation",
+      "8": "Mechanical Properties of Solids",
+      "9": "Mechanical Properties of Fluids",
+      "10": "Thermal Properties of Matter",
+      "11": "Thermodynamics",
+      "12": "Kinetic Theory",
+      "13": "Oscillations",
+      "14": "Waves"
+    },
+    "Chemistry": {
+      "1": "Some Basic Concepts of Chemistry",
+      "2": "Structure of Atom",
+      "3": "Classification of Elements and Periodicity in Properties",
+      "4": "Chemical Bonding and Molecular Structure",
+      "5": "Thermodynamics",
+      "6": "Equilibrium",
+      "7": "Redox Reactions",
+      "8": "Organic Chemistry - Some Basic Principles and Techniques",
+      "9": "Hydrocarbons"
+    },
+    "Biology": {
+      "1": "The Living World",
+      "2": "Biological Classification",
+      "3": "Plant Kingdom",
+      "4": "Animal Kingdom",
+      "5": "Morphology of Flowering Plants",
+      "6": "Anatomy of Flowering Plants",
+      "7": "Structural Organisation in Animals",
+      "8": "Cell: The Unit of Life",
+      "9": "Biomolecules",
+      "10": "Cell Cycle and Cell Division",
+      "11": "Photosynthesis in Higher Plants",
+      "12": "Respiration in Plants",
+      "13": "Plant Growth and Development",
+      "14": "Breathing and Exchange of Gases",
+      "15": "Body Fluids and Circulation",
+      "16": "Excretory Products and their Elimination",
+      "17": "Locomotion and Movement",
+      "18": "Neural Control and Coordination",
+      "19": "Chemical Coordination and Integration"
+    },
+    "Mathematics": {
+      "1": "Sets",
+      "2": "Relations and Functions",
+      "3": "Trigonometric Functions",
+      "4": "Complex Numbers and Quadratic Equations",
+      "5": "Linear Inequalities",
+      "6": "Permutations and Combinations",
+      "7": "Binomial Theorem",
+      "8": "Sequences and Series",
+      "9": "Straight Lines",
+      "10": "Conic Sections",
+      "11": "Introduction to Three Dimensional Geometry",
+      "12": "Limits and Derivatives",
+      "13": "Statistics",
+      "14": "Probability"
+    }
+  },
+  "Class 12": {
+    "Physics": {
+      "1": "Electric Charges and Fields",
+      "2": "Electrostatic Potential and Capacitance",
+      "3": "Current Electricity",
+      "4": "Moving Charges and Magnetism",
+      "5": "Magnetism and Matter",
+      "6": "Electromagnetic Induction",
+      "7": "Alternating Current",
+      "8": "Electromagnetic Waves",
+      "9": "Ray Optics and Optical Instruments",
+      "10": "Wave Optics",
+      "11": "Dual Nature of Radiation and Matter",
+      "12": "Atoms",
+      "13": "Nuclei",
+      "14": "Semiconductor Electronics: Materials, Devices and Simple Circuits"
+    },
+    "Chemistry": {
+      "1": "Solutions",
+      "2": "Electrochemistry",
+      "3": "Chemical Kinetics",
+      "4": "The d- and f-Block Elements",
+      "5": "Coordination Compounds",
+      "6": "Haloalkanes and Haloarenes",
+      "7": "Alcohols, Phenols and Ethers",
+      "8": "Aldehydes, Ketones and Carboxylic Acids",
+      "9": "Amines",
+      "10": "Biomolecules"
+    },
+    "Biology": {
+      "1": "Sexual Reproduction in Flowering Plants",
+      "2": "Human Reproduction",
+      "3": "Reproductive Health",
+      "4": "Principles of Inheritance and Variation",
+      "5": "Molecular Basis of Inheritance",
+      "6": "Evolution",
+      "7": "Human Health and Disease",
+      "8": "Microbes in Human Welfare",
+      "9": "Biotechnology: Principles and Processes",
+      "10": "Biotechnology and its Applications",
+      "11": "Organisms and Populations",
+      "12": "Ecosystem",
+      "13": "Biodiversity and Conservation"
+    },
+    "Mathematics": {
+      "1": "Relations and Functions",
+      "2": "Inverse Trigonometric Functions",
+      "3": "Matrices",
+      "4": "Determinants",
+      "5": "Continuity and Differentiability",
+      "6": "Application of Derivatives",
+      "7": "Integrals",
+      "8": "Application of Integrals",
+      "9": "Differential Equations",
+      "10": "Vector Algebra",
+      "11": "Three Dimensional Geometry",
+      "12": "Linear Programming",
+      "13": "Probability"
     }
   }
 };

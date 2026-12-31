@@ -3,7 +3,8 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
 import { NO_CASE_PARTS, resolveQuestionNegativeMarks, withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
-import { applyTenantDatasetScope } from '@/lib/tenant';
+import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { questionIdVariants } from '@/lib/question-ids';
 import { allocateDifficultyTargets, DIFFICULTY_LEVELS, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
@@ -118,7 +119,9 @@ export async function POST(req: Request) {
     // Filters shared by every subject slice.
     const baseMatch: Record<string, any> = {};
     // Tenant comes from the verified token: ARKE never samples TestlyPro.
-    applyTenantDatasetScope(baseMatch, authUser.tenantId, dataset);
+    // Uploaded questions carry school marks and no penalty, which would break
+    // the +4 / −1 scoring of a JEE or NEET paper.
+    applyTenantDatasetScope(baseMatch, authUser.tenantId, dataset, competitive ? [ARKE_ORIGINAL_DATASET] : []);
 
     if (class_std && class_std !== 'all') {
       const competitiveSource = competitive && ['JEE Main', 'JEE Advanced', 'NEET'].includes(competitiveExam);
@@ -126,9 +129,10 @@ export async function POST(req: Request) {
         ? { $in: [...new Set([class_std, 'Class 11', 'Class 12'])] }
         : class_std;
     }
-    // Uploaded questions exist only for Class 6-8. Elsewhere the extra condition
-    // would only stop Mongo from counting inside its index.
-    if (class_std === 'all' || /^Class [678]$/.test(class_std)) Object.assign(baseMatch, NO_CASE_PARTS);
+    // Only uploaded questions have cases. Where they cannot appear the extra
+    // condition would only stop Mongo from counting inside its index.
+    const mayHaveCases = !competitive && ['all', ARKE_ORIGINAL_DATASET].includes(dataset) && !tenantHiddenDatasets(authUser.tenantId).includes(ARKE_ORIGINAL_DATASET);
+    if (mayHaveCases) Object.assign(baseMatch, NO_CASE_PARTS);
     const exactScopes = exactScopesInput.filter((scope: unknown): scope is { subject: string; topic: string } =>
         Boolean(scope) && typeof (scope as { subject?: unknown }).subject === 'string' && typeof (scope as { topic?: unknown }).topic === 'string',
       );

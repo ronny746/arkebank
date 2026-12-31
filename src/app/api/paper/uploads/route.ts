@@ -22,7 +22,7 @@ function shuffled<T>(items: T[]): T[] {
 }
 
 /**
- * Uploaded Class 6-8 questions for a paper, chosen by type, marks and level.
+ * Uploaded Class 6-12 questions for a paper, chosen by type, marks and level.
  *   mode 'counts': what is free to pick in this scope
  *   mode 'pick':   random questions for the requested cells
  *   mode 'case':   every part of one case, for adding it by hand

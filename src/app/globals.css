@@ -7265,7 +7265,7 @@ div.exam-list-card {
 .upload-pages { justify-content: center; font-size: .84rem; }
 @media (max-width: 560px) { .upload-answer > div { grid-template-columns: 1fr; gap: 0; } }
 
-/* Uploaded Class 6-8 types on the printed paper. */
+/* Uploaded Class 6-12 types on the printed paper. */
 .paper-case-block { display: grid; gap: 12px; break-inside: avoid; }
 .paper-case-passage { margin-right: 1px; padding: 10px 12px; border: 1px solid #94A3B8; font-size: .94rem; line-height: 1.55; color: #000; break-inside: avoid; break-after: avoid; }
 .paper-case-passage > b { display: block; margin-bottom: 4px; }

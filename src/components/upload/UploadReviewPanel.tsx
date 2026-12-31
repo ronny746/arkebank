@@ -7,6 +7,8 @@ import { UPLOAD_CHAPTERS } from '@/lib/upload-chapters';
 import { callApi, type ReviewPage } from './upload-client';
 import UploadQuestionPreview from './UploadQuestionPreview';
 
+const subjectsOf = (classStd: string) => [...new Set((classStd ? [UPLOAD_CHAPTERS[classStd]] : Object.values(UPLOAD_CHAPTERS)).flatMap((subjects) => Object.keys(subjects)))];
+
 export default function UploadReviewPanel({ version, showToast }: { version: number; showToast: (message: string) => void }) {
   const [filters, setFilters] = useState({ status: 'draft', class_std: '', subject: '', type: '', search: '' });
   const [page, setPage] = useState(1);
@@ -32,7 +34,12 @@ export default function UploadReviewPanel({ version, showToast }: { version: num
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [key, query]);
 
-  const filter = (name: keyof typeof filters, value: string) => { setFilters((current) => ({ ...current, [name]: value })); setPage(1); setSelected([]); };
+  const filter = (name: keyof typeof filters, value: string) => {
+    // A subject the new class does not have would only show an empty list.
+    setFilters((current) => ({ ...current, [name]: value, ...(name === 'class_std' && !subjectsOf(value).includes(current.subject) ? { subject: '' } : {}) }));
+    setPage(1);
+    setSelected([]);
+  };
   const goTo = (next: number) => { setPage(next); setSelected([]); };
   const run = async (action: () => Promise<string>) => {
     setBusy(true);
@@ -60,7 +67,7 @@ export default function UploadReviewPanel({ version, showToast }: { version: num
       </div>
       <div className="upload-filters">
         <label>{t('upload.field.class_std')}<select value={filters.class_std} onChange={(event) => filter('class_std', event.target.value)}><option value="">{t('upload.filter.all')}</option>{Object.keys(UPLOAD_CHAPTERS).map((name) => <option key={name}>{name}</option>)}</select></label>
-        <label>{t('upload.field.subject')}<select value={filters.subject} onChange={(event) => filter('subject', event.target.value)}><option value="">{t('upload.filter.all')}</option>{Object.keys(UPLOAD_CHAPTERS['Class 6']).map((name) => <option key={name}>{name}</option>)}</select></label>
+        <label>{t('upload.field.subject')}<select value={filters.subject} onChange={(event) => filter('subject', event.target.value)}><option value="">{t('upload.filter.all')}</option>{subjectsOf(filters.class_std).map((name) => <option key={name}>{name}</option>)}</select></label>
         <label>{t('upload.field.question_type')}<select value={filters.type} onChange={(event) => filter('type', event.target.value)}><option value="">{t('upload.filter.all')}</option>{UPLOAD_TYPE_CODES.map((type) => <option key={type} value={type}>{t(`upload.type.${type}`)}</option>)}</select></label>
         <label>{t('upload.field.question_id')}<input type="search" value={filters.search} placeholder="M6-01" onChange={(event) => filter('search', event.target.value)} /></label>
       </div>

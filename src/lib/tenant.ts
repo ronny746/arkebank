@@ -43,7 +43,7 @@ const brands: Record<TenantId, TenantBrand> = {
     logoIncludesWordmark: true,
     paperInstituteName: 'Prepzo',
     paperFooterText: 'PREPZO ASSESSMENT SYSTEM',
-    // ARKE's own Class 6-8 questions stay on the ARKE portal.
+    // ARKE's own uploaded questions stay on the ARKE portal.
     hiddenDatasets: ['arke_original'],
   },
 };
@@ -57,8 +57,10 @@ export function applyTenantDatasetScope<T extends Record<string, unknown>>(
   query: T,
   tenantId: TenantId,
   requestedDataset?: unknown,
+  /** Datasets this one query must also leave out. */
+  alsoHidden: string[] = [],
 ): T {
-  const hidden = brands[tenantId].hiddenDatasets;
+  const hidden = [...new Set([...brands[tenantId].hiddenDatasets, ...alsoHidden])];
   const requested = typeof requestedDataset === 'string' && requestedDataset && requestedDataset !== 'all'
     ? requestedDataset
     : null;

@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { extractAndVerifyToken } from '@/lib/auth-token';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { NO_CASE_PARTS } from '@/lib/question-types';
+import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { questionIdVariants } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       topic,
       difficulty,
       lang,
+      dataset,
       excludeIds = [],
     } = body;
 
@@ -39,7 +41,9 @@ export async function POST(req: Request) {
     if (typeof difficulty === 'number' || text(difficulty)) matchQuery.difficulty = String(difficulty);
     if (text(lang)) matchQuery.lang = lang;
     Object.assign(matchQuery, NO_CASE_PARTS);
-    applyTenantDatasetScope(matchQuery, authUser.tenantId);
+    // An uploaded question has its own marks and no penalty, so it may only
+    // replace another uploaded one (a JEE paper must keep +4 / −1).
+    applyTenantDatasetScope(matchQuery, authUser.tenantId, undefined, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
 
     // Paper ids arrive as strings, but third-dataset rows use ObjectId `_id`s;
     // without both forms the "replacement" could be a question already on the paper.

@@ -1,4 +1,4 @@
-// Rules for putting uploaded Class 6-8 questions into papers: choosing by type,
+// Rules for putting uploaded Class 6-12 questions into papers: choosing by type,
 // marks and level, keeping a case together, and reading answers for print.
 //
 // Pure, with type-only imports, so the browser, the API and the unit tests all
