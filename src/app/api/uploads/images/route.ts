@@ -18,7 +18,8 @@ function matchesExtension(name: string, data: Buffer): boolean {
 
 /** Stores one picture under its own file name. */
 export async function POST(req: Request) {
-  if (!arkeFaculty(req)) return refuse('api.upload.unauthorized', 401);
+  const access = await arkeFaculty(req, 'upload');
+  if ('status' in access) return refuse('api.upload.unauthorized', access.status);
   if (!imageDir()) return refuse('api.upload.imageFolder', 503);
   // Refuse before reading the body into memory.
   if (Number(req.headers.get('content-length') || 0) > MAX_BYTES + 64 * 1024) return refuse('api.upload.imageInvalid', 413);

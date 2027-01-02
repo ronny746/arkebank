@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownsPaper } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
+import { t } from '@/lib/i18n';
 import { getTenantForRequest } from '@/lib/tenant';
 
 export async function POST(req: Request) {
-  const user = extractAndVerifyToken(req);
+  const user = await authorize(req);
   if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+  if (!user.can.exams) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
 
   const tenant = getTenantForRequest(req);
   if (tenant.id !== 'prepzo' || tenant.id !== user.tenantId) {
@@ -22,6 +25,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: 'A saved paper with questions is required.' }, { status: 400 });
   }
 
+  if (!(await ownsPaper(user, body.paper.id))) return NextResponse.json({ success: false, error: t('api.access.notYourPaper') }, { status: 403 });
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
@@ -34,6 +39,7 @@ export async function POST(req: Request) {
     });
     const result = await response.json().catch(() => ({ success: false, message: 'PREPZO returned an invalid response.' }));
     if (!response.ok) return NextResponse.json({ success: false, error: result.message || result.error || 'PREPZO upload failed.' }, { status: response.status });
+    recordActivity(user, 'paper_sent', { title: String(body.paper.title), count: body.paper.questions.length });
     return NextResponse.json(result, { status: response.status });
   } catch (error: any) {
     const message = error?.name === 'AbortError' ? 'PREPZO upload timed out. Please retry.' : error?.message || 'Could not reach PREPZO.';

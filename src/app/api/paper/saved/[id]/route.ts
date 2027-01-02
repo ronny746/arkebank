@@ -1,7 +1,8 @@
 import { cached, delCache, delCachePattern } from '@/lib/cache';
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
 export async function GET(
@@ -9,7 +10,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -29,7 +30,8 @@ export async function GET(
       return await papersCol.findOne({ id, ...tenantDocumentQuery(authUser.tenantId) });
     });
 
-    if (!paper) {
+    // The cached copy is shared, so ownership is checked on the way out.
+    if (!paper || (!authUser.isAdmin && paper.createdBy !== authUser.email)) {
       return NextResponse.json(
         { success: false, error: 'Question paper not found' },
         { status: 404 }
@@ -54,7 +56,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -70,14 +72,15 @@ export async function DELETE(
     const { db } = await connectToDatabase();
     const papersCol = db.collection('papers');
 
-    const result = await papersCol.deleteOne({ id, ...tenantDocumentQuery(authUser.tenantId) });
+    const result = await papersCol.findOneAndDelete({ id, ...tenantDocumentQuery(authUser.tenantId), ...ownerQuery(authUser) }, { projection: { title: 1 } });
     await delCachePattern('papers:*');
     // Same key GET writes; the old key left deleted papers readable for 5 min.
     await delCache(`paper:${authUser.tenantId}:id:${id}`);
 
+    if (result) recordActivity(authUser, 'paper_deleted', { title: String(result.title || '') });
     return NextResponse.json({
       success: true,
-      deletedCount: result.deletedCount,
+      deletedCount: result ? 1 : 0,
       message: `Paper ${id} deleted successfully.`,
     });
   } catch (error: any) {

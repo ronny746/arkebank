@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
+import { t } from '@/lib/i18n';
 
 const DEFAULT_STATE_BOARDS = ['UP Board', 'MP Board', 'Karnataka Board'];
 
 export async function GET(req: Request) {
-  const admin = extractAndVerifyToken(req);
+  const admin = await authorize(req);
   if (!admin) return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
 
   const { db } = await connectToDatabase();
@@ -18,8 +19,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const admin = extractAndVerifyToken(req);
+  const admin = await authorize(req);
   if (!admin) return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
+
+  // A new board shows up for the whole portal.
+  if (!admin.isAdmin) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
 
   const body = await req.json();
   const name = String(body?.name || '').trim().replace(/\s+/g, ' ');

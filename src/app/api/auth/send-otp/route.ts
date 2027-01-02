@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { saveOtp } from '@/lib/otp-store';
+import { portalUserId, portalUsers } from '@/lib/access';
+import { connectToDatabase } from '@/lib/mongodb';
 import { getTenantForRequest, tenantAdminEmails } from '@/lib/tenant';
 
 export async function POST(req: Request) {
@@ -22,6 +24,10 @@ export async function POST(req: Request) {
     }
 
     if (!allowedEmails.includes(normalizedEmail)) {
+      // Someone added in Users & Access signs in with their own password.
+      const { db } = await connectToDatabase();
+      const added = await portalUsers(db).findOne({ _id: portalUserId(tenant.id, normalizedEmail), active: true }, { projection: { _id: 1 } });
+      if (added) return NextResponse.json({ success: true, method: 'password' });
       return NextResponse.json(
         { error: 'Access Denied: This email address is not authorized for portal access.' },
         { status: 403 }
@@ -37,6 +43,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
+      method: 'code',
       message: `Security code generated for ${normalizedEmail} for ${tenant.name}.`,
     });
   } catch (error: any) {

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, accessKey } from '@/lib/access';
 import { cached } from '@/lib/cache';
 import { QUESTION_TYPE_OPTIONS, withQuestionType } from '@/lib/question-types';
 import { ARKE_ORIGINAL_DATASET, UPLOAD_TYPE_CODES } from '@/lib/question-upload';
@@ -9,7 +9,7 @@ import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
 export async function GET(req: Request) {
   try {
     // 1. Strict Token Verification: Block unauthenticated access to taxonomy & counts
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -39,8 +39,8 @@ export async function GET(req: Request) {
       .sort()
       .join('|') || 'none';
 
-    // Visible datasets differ per portal, so the tenant is part of the cache key.
-    const cacheKey = `filters:${authUser.tenantId}:${dataset || 'all'}:${class_std || 'all'}:${subject || 'all'}:${topic || 'all'}:${scopeKey}:${withQuestions}:${formatScope || 'standard'}:${lang || 'all'}`;
+    // Visible datasets differ per portal and per user, so they are part of the cache key.
+    const cacheKey = `filters:${accessKey(authUser)}:${dataset || 'all'}:${class_std || 'all'}:${subject || 'all'}:${topic || 'all'}:${scopeKey}:${withQuestions}:${formatScope || 'standard'}:${lang || 'all'}`;
 
     // Cache filters response in Redis/in-memory for 15 minutes (900 seconds)
     const result = await cached(cacheKey, 900, async () => {
@@ -51,7 +51,7 @@ export async function GET(req: Request) {
       // 1. Paper Studio must not offer empty streams. The bank can show the
       // complete taxonomy, but generator choices must have usable records.
       const classQuestionScope: Record<string, unknown> = {};
-      applyTenantDatasetScope(classQuestionScope, authUser.tenantId, dataset);
+      applyTenantDatasetScope(classQuestionScope, authUser, dataset);
       if (lang && lang !== 'all') classQuestionScope.lang = lang;
       const dynamicClasses = (withQuestions
         ? await questionsCol.distinct('class_std', classQuestionScope)
@@ -79,7 +79,7 @@ export async function GET(req: Request) {
       // dedicated JA/JM/NEET buckets are retained, but are not the only
       // source because many valid hard questions live in the class buckets.
       const competitiveSource = formatScope === 'assessment' && ['JA', 'JM', 'NEET', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(class_std || '');
-      applyTenantDatasetScope(questionScope, authUser.tenantId, dataset, competitiveSource ? [ARKE_ORIGINAL_DATASET] : []);
+      applyTenantDatasetScope(questionScope, authUser, dataset, competitiveSource ? [ARKE_ORIGINAL_DATASET] : []);
       if (class_std && class_std !== 'all') questionScope.class_std = competitiveSource
         ? { $in: [...new Set([class_std, 'Class 11', 'Class 12'])] }
         : class_std;
@@ -201,7 +201,7 @@ export async function GET(req: Request) {
       // A `$nin` filter on distinct would scan millions of rows, so take the
       // index-backed distinct and then drop years that exist only in datasets
       // this portal hides (one bounded, indexed check per year).
-      const hiddenForYears = tenantHiddenDatasets(authUser.tenantId);
+      const hiddenForYears = tenantHiddenDatasets(authUser);
       const candidateYears = (await questionsCol.distinct('year')).filter((y: unknown) => typeof y === 'number' && y > 1990);
       const rawYears = hiddenForYears.length
         ? (await Promise.all(candidateYears.map(async (y: number) =>
@@ -214,7 +214,7 @@ export async function GET(req: Request) {
 
       // Dynamic total question count using fast metadata, minus datasets this
       // portal hides (an indexed count, far cheaper than a filtered full count).
-      const hidden = tenantHiddenDatasets(authUser.tenantId);
+      const hidden = tenantHiddenDatasets(authUser);
       const totalQuestions = Math.max(0, (await questionsCol.estimatedDocumentCount())
         - (hidden.length ? await questionsCol.countDocuments({ dataset: { $in: hidden } }) : 0));
 

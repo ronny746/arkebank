@@ -57,6 +57,10 @@ export async function ensureDatabaseIndexes(db: Db): Promise<void> {
       db.collection('uploaded_questions').createIndex({ question_id: 1, lang: 1 }, { background: true, name: 'idx_upload_question' }),
       db.collection('uploaded_questions').createIndex({ status: 1, class_std: 1, subject: 1, question_id: 1 }, { background: true, name: 'idx_upload_review' }),
 
+      // Users & Access: one person's activity, or everyone's, newest first
+      db.collection('activity_log').createIndex({ tenantId: 1, email: 1, _id: -1 }, { background: true, name: 'idx_activity_person' }),
+      db.collection('activity_log').createIndex({ tenantId: 1, _id: -1 }, { background: true, name: 'idx_activity_recent' }),
+
       // 5. Syllabus collection
       sCol.createIndex({ class_std: 1, subject: 1, topic: 1 }, { background: true, name: 'idx_syllabus_cls_sub_top' }),
     ]);

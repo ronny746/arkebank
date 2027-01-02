@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Document } from 'mongodb';
+import { recordActivity } from '@/lib/activity';
 import { connectToDatabase } from '@/lib/mongodb';
 import { arkeFaculty } from '@/lib/question-uploads-server';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
@@ -28,7 +29,8 @@ function shuffled<T>(items: T[]): T[] {
  *   mode 'case':   every part of one case, for adding it by hand
  */
 export async function POST(req: Request) {
-  if (!arkeFaculty(req)) return refuse(t('api.upload.unauthorized'), 401);
+  const access = await arkeFaculty(req, 'dataset');
+  if ('status' in access) return refuse(t('api.upload.unauthorized'), access.status);
   const body = await req.json().catch(() => null) as Record<string, unknown> | null;
   const lang = body?.lang;
   const mode = body?.mode;
@@ -94,6 +96,8 @@ export async function POST(req: Request) {
     // Never hand back a shorter paper than asked: say what is missing.
     if (short.length) return refuse(t('api.paper.mixShortfall', { details: short.join(', ') }), 422);
     if (questions.length > MAX_QUESTIONS) return refuse(t('api.paper.tooLarge'), 400);
+    // One question is a swap inside a paper, not a new paper.
+    if (cells.reduce((sum, cell) => sum + cell.count, 0) > 1) recordActivity(access.user, 'paper_generated', { class_std: body.class_std, subject: [...new Set([...scopes.map((scope) => scope.subject), ...subjects])].join(', '), count: questions.length, dataset: ARKE_ORIGINAL_DATASET });
     return NextResponse.json({ success: true, questions: questions.map((question) => ({ ...question, negative_marks: 0 })) });
   } catch (error) {
     console.error('Uploaded question selection error:', error);

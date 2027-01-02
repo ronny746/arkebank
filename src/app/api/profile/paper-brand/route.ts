@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
 
 const cleanText = (value: unknown, max: number) => String(value || '').trim().replace(/\s+/g, ' ').slice(0, max);
 
@@ -16,7 +16,7 @@ function cleanLogoUrl(value: unknown) {
 }
 
 export async function GET(req: Request) {
-  const user = extractAndVerifyToken(req);
+  const user = await authorize(req);
   if (!user) return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
   const { db } = await connectToDatabase();
   const profile = await db.collection('teacher_paper_profiles').findOne(
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
 }
 
 export async function PUT(req: Request) {
-  const user = extractAndVerifyToken(req);
+  const user = await authorize(req);
   if (!user) return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
   const body = await req.json();
   const instituteName = cleanText(body?.instituteName, 120);

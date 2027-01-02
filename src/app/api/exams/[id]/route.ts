@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
+import { t } from '@/lib/i18n';
 import { delCache, delCachePattern } from '@/lib/cache';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
@@ -9,7 +11,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -20,6 +22,8 @@ export async function DELETE(
       );
     }
 
+    if (!authUser.can.exams) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
+
     const { id } = await params;
     const { db } = await connectToDatabase();
     const examsCol = db.collection('exams');
@@ -27,7 +31,7 @@ export async function DELETE(
 
     // Find the exam first to get its slug for cache invalidation
     const exam = await examsCol.findOne({
-      $and: [tenantDocumentQuery(authUser.tenantId), { $or: [{ id }, { slug: id }] }],
+      $and: [tenantDocumentQuery(authUser.tenantId), ownerQuery(authUser), { $or: [{ id }, { slug: id }] }],
     });
     if (!exam) {
       return NextResponse.json(
@@ -48,6 +52,7 @@ export async function DELETE(
     }
     await delCachePattern('exam:*');
 
+    recordActivity(authUser, 'exam_deleted', { title: String(exam.title || '') });
     return NextResponse.json({
       success: true,
       message: `Exam "${exam.title}" deleted successfully.`,

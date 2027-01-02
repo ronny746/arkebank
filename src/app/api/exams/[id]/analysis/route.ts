@@ -1,19 +1,21 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
 import { assessAttempt, calculateRank } from '@/lib/exam-results';
+import { t } from '@/lib/i18n';
 import type { QuestionItem } from '@/types/paper';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
 type AttemptRecord = { status?: string; result?: { score?: number }; answers?: Record<string, string>; violations?: { tabSwitches?: number; fullScreenExits?: number }; [key: string]: unknown };
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const authUser = extractAndVerifyToken(req);
+  const authUser = await authorize(req);
   if (!authUser) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+  if (!authUser.can.exams) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
   const { id } = await params;
   const { db } = await connectToDatabase();
   const [rawExam, attempts] = await Promise.all([
-    db.collection('exams').findOne({ id, ...tenantDocumentQuery(authUser.tenantId) }),
+    db.collection('exams').findOne({ id, ...tenantDocumentQuery(authUser.tenantId), ...ownerQuery(authUser) }),
     db.collection('exam_attempts').find({ examId: id, ...tenantDocumentQuery(authUser.tenantId) }, { projection: { sessionToken: 0 } }).sort({ startedAt: -1 }).toArray(),
   ]);
   if (!rawExam) return NextResponse.json({ success: false, error: 'Exam not found.' }, { status: 404 });

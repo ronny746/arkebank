@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
 type StoredQuestion = { _id?: string | number; id?: string | number };
@@ -11,7 +11,7 @@ type StoredQuestion = { _id?: string | number; id?: string | number };
  */
 export async function POST(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json({ success: false, error: 'Access denied.' }, { status: 401 });
     }
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
         {
           $and: [
             tenantDocumentQuery(authUser.tenantId),
+            ownerQuery(authUser),
             ...(excludePaperId ? [{ id: { $ne: excludePaperId } }] : []),
             questionMatch,
           ],
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       .limit(100)
       .toArray(),
       db.collection('exams')
-        .find({ $and: [tenantDocumentQuery(authUser.tenantId), questionMatch] }, { projection: { id: 1, title: 1, updatedAt: 1, createdAt: 1, questions: 1 } })
+        .find({ $and: [tenantDocumentQuery(authUser.tenantId), ownerQuery(authUser), questionMatch] }, { projection: { id: 1, title: 1, updatedAt: 1, createdAt: 1, questions: 1 } })
         .sort({ updatedAt: -1 })
         .limit(100)
         .toArray(),

@@ -1,19 +1,20 @@
 import { NextResponse } from 'next/server';
 import { randomBytes, randomUUID } from 'crypto';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
+import { t } from '@/lib/i18n';
 import { delCache } from '@/lib/cache';
 import { getPublicExamUrl } from '@/lib/public-url';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
-const admin = (req: Request) => extractAndVerifyToken(req);
-
 export async function GET(req: Request) {
-  const user = admin(req);
+  const user = await authorize(req);
   if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+  if (!user.can.exams) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
   const { db } = await connectToDatabase();
   const exams = await db.collection('exams').aggregate([
-    { $match: tenantDocumentQuery(user.tenantId) },
+    { $match: { ...tenantDocumentQuery(user.tenantId), ...ownerQuery(user) } },
     { $lookup: { from: 'exam_attempts', localField: 'id', foreignField: 'examId', as: 'attempts' } },
     {
       $addFields: {
@@ -29,8 +30,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const user = admin(req);
+  const user = await authorize(req);
   if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+  if (!user.can.exams) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
   const body = await req.json();
   if (!body?.paper || !Array.isArray(body.paper.questions) || body.paper.questions.length === 0 || !body.title?.trim()) {
     return NextResponse.json({ success: false, error: 'Exam title and a non-empty paper are required.' }, { status: 400 });
@@ -68,6 +70,7 @@ export async function POST(req: Request) {
   const { db } = await connectToDatabase();
   await db.collection('exams').insertOne(exam);
   await delCache(`exam:public:${user.tenantId}:${exam.slug}`);
+  recordActivity(user, 'exam_created', { title: exam.title, count: uniqueQuestions.length });
   return NextResponse.json({
     success: true,
     exam,

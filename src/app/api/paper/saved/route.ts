@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
 import { cached } from '@/lib/cache';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
 export async function GET(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -24,13 +24,15 @@ export async function GET(req: Request) {
     const { db } = await connectToDatabase();
     const papersCol = db.collection('papers');
 
+    // A member's list is their own, so it must never share an entry.
+    const scope = authUser.isAdmin ? authUser.tenantId : `${authUser.tenantId}:by:${authUser.email}`;
     const cacheKey = search
-      ? `papers:${authUser.tenantId}:search:${encodeURIComponent(search.toLowerCase())}:${limit}`
-      : `papers:${authUser.tenantId}:list:${limit}`;
+      ? `papers:${scope}:search:${encodeURIComponent(search.toLowerCase())}:${limit}`
+      : `papers:${scope}:list:${limit}`;
 
     const papers = await cached(cacheKey, 60, async () => {
       const tenantQuery = tenantDocumentQuery(authUser.tenantId);
-      const query: any = { ...tenantQuery };
+      const query: any = { ...tenantQuery, ...ownerQuery(authUser) };
       if (search) {
         const searchQuery = [
           { title: { $regex: search, $options: 'i' } },

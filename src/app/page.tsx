@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { 
@@ -22,7 +22,8 @@ import {
   Radio,
   UploadCloud,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Users
 } from 'lucide-react';
 import DashboardView from '@/components/DashboardView';
 import ExamManagementView from '@/components/exams/ExamManagementView';
@@ -39,21 +40,29 @@ import SidebarFiltersSkeleton from '@/components/SidebarFiltersSkeleton';
 import { getTenantForHost, type TenantBrand } from '@/lib/tenant';
 import { t } from '@/lib/i18n';
 import QuestionUploadView from '@/components/upload/QuestionUploadView';
+import UsersAccessView from '@/components/access/UsersAccessView';
+import type { PortalProfile } from '@/components/access/access-client';
 
-type PortalView = 'dashboard' | 'bank' | 'generator' | 'saved' | 'exams' | 'upload';
+type PortalView = 'dashboard' | 'bank' | 'generator' | 'saved' | 'exams' | 'upload' | 'access';
 type DatasetId = 'all' | 'core_en_hi' | 'testlypro' | 'third_dataset' | 'pyq' | 'arke_original';
 
 const portalPath: Record<PortalView, string> = {
-  dashboard: '/', bank: '/question-bank', generator: '/paper-generator', saved: '/saved-papers', exams: '/exams', upload: '/upload-questions',
+  dashboard: '/', bank: '/question-bank', generator: '/paper-generator', saved: '/saved-papers', exams: '/exams', upload: '/upload-questions', access: '/users-access',
 };
 
 export default function Home({ initialTab = 'dashboard', paperId }: { initialTab?: PortalView; paperId?: string }) {
   const router = useRouter();
   // Authentication State
-  const [user, setUser] = useState<{ email: string } | null>(null);
+  const [user, setUser] = useState<PortalProfile | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [authChecked, setAuthChecked] = useState(false);
-  const [tenant, setTenant] = useState<TenantBrand>(() => getTenantForHost(''));
+  const [brand, setTenant] = useState<TenantBrand>(() => getTenantForHost(''));
+  // Every dataset list on the page follows `hiddenDatasets`, so a user's own
+  // limits go in there. The server enforces the same ones.
+  const hiddenDatasets = user?.hiddenDatasets;
+  const tenant = useMemo<TenantBrand>(() => (hiddenDatasets ? { ...brand, hiddenDatasets } : brand), [brand, hiddenDatasets]);
+  const can = user?.can;
+  const noAccess = (initialTab === 'exams' && can && !can.exams) || (initialTab === 'upload' && can && !can.upload) || (initialTab === 'access' && can && !user?.isManager);
 
   // Dynamic Taxonomy State from Database
   const [classesList, setClassesList] = useState<string[]>([]);
@@ -154,12 +163,34 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
   }, []);
 
   const handleLogout = () => {
+    const token = localStorage.getItem('arke_token');
     localStorage.removeItem('arke_user');
     localStorage.removeItem('arke_token');
-    fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    fetch('/api/auth/logout', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: 'include' }).catch(() => {});
     setUser(null);
     showToast('Signed out of portal.');
   };
+
+  // Access can change while someone is signed in, so ask for it on every visit.
+  const userEmail = user?.email;
+  useEffect(() => {
+    if (!userEmail) return;
+    const controller = new AbortController();
+    const token = localStorage.getItem('arke_token');
+    fetch('/api/auth/me', { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: 'include', signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 401) return handleLogout();
+        const data = await response.json();
+        if (!data.success || controller.signal.aborted) return;
+        setUser((current) => {
+          const next = { ...current, ...data.user };
+          localStorage.setItem('arke_user', JSON.stringify(next));
+          return next;
+        });
+      })
+      .catch(() => undefined); // The pages still work; the API decides anyway.
+    return () => controller.abort();
+  }, [userEmail]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -436,7 +467,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
             <div className="user-avatar-circle">{user?.email ? user.email[0].toUpperCase() : "A"}</div>
             <div className="user-info-text">
               <span className="user-email-text">{user.email}</span>
-              <span className="user-role-text">Verified Faculty</span>
+              <span className="user-role-text">{user.isAdmin === false ? t('access.role.member') : 'Verified Faculty'}</span>
             </div>
           </div>
           <button
@@ -457,15 +488,16 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           <button className={activeNavTab === 'bank' ? 'active' : ''} onClick={() => navigate('bank')}><Database size={18}/><span>Question bank</span></button>
           <button className={activeNavTab === 'generator' ? 'active' : ''} onClick={() => navigate('generator')}><FilePlus2 size={18}/><span>Paper studio</span></button>
           <button className={activeNavTab === 'saved' ? 'active' : ''} onClick={() => navigate('saved')}><FolderOpen size={18}/><span>Saved papers</span></button>
-          <button className={activeNavTab === 'exams' ? 'active' : ''} onClick={() => navigate('exams')}><Radio size={18}/><span>Exams & tracking</span></button>
+          {can?.exams && <button className={activeNavTab === 'exams' ? 'active' : ''} onClick={() => navigate('exams')}><Radio size={18}/><span>Exams & tracking</span></button>}
           {/* ARKE's own content; the API refuses other portals as well. */}
-          {tenant.id === 'arke' && <button className={activeNavTab === 'upload' ? 'active' : ''} onClick={() => navigate('upload')}><UploadCloud size={18}/><span>{t('upload.nav.title')}</span></button>}
-          <div className="side-nav-tip"><Radio size={15}/><span>Create a paper, publish its link, then track every attempt here.</span></div>
+          {tenant.id === 'arke' && can?.upload && <button className={activeNavTab === 'upload' ? 'active' : ''} onClick={() => navigate('upload')}><UploadCloud size={18}/><span>{t('upload.nav.title')}</span></button>}
+          {user.isManager && <button className={activeNavTab === 'access' ? 'active' : ''} onClick={() => navigate('access')}><Users size={18}/><span>{t('access.nav.title')}</span></button>}
+          {can?.exams && <div className="side-nav-tip"><Radio size={15}/><span>Create a paper, publish its link, then track every attempt here.</span></div>}
         </aside>
         <section className="portal-workspace">
 
-      {activeNavTab === 'dashboard' && <DashboardView questionCount={totalDbCount} onNavigate={navigate} />}
-      {activeNavTab !== 'dashboard' && activeNavTab !== 'exams' && activeNavTab !== 'generator' && activeNavTab !== 'upload' && <div className="workspace-context hide-print"><span>{activeNavTab === 'bank' ? 'Question bank' : 'Saved papers'}</span></div>}
+      {activeNavTab === 'dashboard' && <DashboardView questionCount={totalDbCount} onNavigate={navigate} canExams={Boolean(can?.exams)} />}
+      {activeNavTab !== 'dashboard' && activeNavTab !== 'exams' && activeNavTab !== 'generator' && activeNavTab !== 'upload' && activeNavTab !== 'access' && <div className="workspace-context hide-print"><span>{activeNavTab === 'bank' ? 'Question bank' : 'Saved papers'}</span></div>}
 
       {/* Mobile Top Bar with Filter Drawer Button */}
       {activeNavTab === 'bank' && (
@@ -925,7 +957,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
                       index={(page - 1) * limit + idx + 1}
                       onImageZoom={(url, title) => setZoomImage({ url, title })}
                       onInspectTags={(questionData) => setInspectedQuestion(questionData)}
-                      onEditTags={(questionData) => setEditingQuestion(questionData)}
+                      onEditTags={can?.edit ? (questionData) => setEditingQuestion(questionData) : undefined}
                     />
                   ))}
                 </div>
@@ -983,6 +1015,7 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           paperId={paperId}
           tenant={tenant}
           onDatasetCountChange={setStudioDatasetCount}
+          canExams={Boolean(can?.exams)}
         />
       )}
 
@@ -993,11 +1026,14 @@ export default function Home({ initialTab = 'dashboard', paperId }: { initialTab
           onNavigateToGenerator={() => navigate('generator')}
           showToast={showToast}
           tenant={tenant}
+          canExams={Boolean(can?.exams)}
         />
       )}
 
-      {activeNavTab === 'upload' && tenant.id === 'arke' && <QuestionUploadView showToast={showToast} />}
-      {activeNavTab === 'exams' && <ExamManagementView onBack={() => navigate('dashboard')} onOpenPaperStudio={() => navigate('generator')} showToast={showToast} />}
+      {noAccess && activeNavTab === initialTab && <main className="upload-page"><section className="upload-card"><h1>{t('access.noAccess.title')}</h1><p>{t('access.noAccess.text')}</p></section></main>}
+      {activeNavTab === 'access' && user.isManager && <UsersAccessView showToast={showToast} />}
+      {activeNavTab === 'upload' && tenant.id === 'arke' && can?.upload && <QuestionUploadView showToast={showToast} />}
+      {activeNavTab === 'exams' && can?.exams && <ExamManagementView onBack={() => navigate('dashboard')} onOpenPaperStudio={() => navigate('generator')} showToast={showToast} />}
 
         </section>
       </div>

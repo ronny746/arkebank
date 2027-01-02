@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { pairingIdCandidates } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
@@ -10,7 +10,7 @@ import { isUploadedQuestion, uploadFieldsOf } from '@/lib/uploaded-paper';
 
 export async function POST(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Valid token required.' },
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     const questionsCol = db.collection('questions');
 
     // Only an uploaded question may turn into another uploaded one.
-    const scoped = (query: Record<string, unknown>, dataset?: unknown) => applyTenantDatasetScope(query, authUser.tenantId, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
+    const scoped = (query: Record<string, unknown>, dataset?: unknown) => applyTenantDatasetScope(query, authUser, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
 
     // An uploaded question has its own type and marks: only its real translation will do.
     const uploaded = isUploadedQuestion(body);

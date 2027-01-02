@@ -7306,3 +7306,41 @@ div.exam-list-card {
 .nta-written-answer { display: grid; gap: 6px; margin-top: 16px; font-size: .88rem; font-weight: 600; color: var(--text-body); }
 .nta-written-answer textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--card-border-hover); border-radius: 8px; background: var(--bg-white); color: var(--text-dark); font: 500 1rem/1.5 var(--font-main); resize: vertical; }
 .nta-option-image { max-width: 220px; max-height: 160px; object-fit: contain; }
+
+/* Users & access: shares the cards, notes and buttons of the upload page. */
+.access-page { max-width: 1240px; }
+.access-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.access-password { justify-items: start; border-color: var(--brand-emerald); }
+.access-password code { padding: 10px 16px; border-radius: 8px; background: var(--brand-emerald-subtle); color: var(--brand-emerald-dark); font: 700 1.25rem var(--font-mono); user-select: all; }
+.access-page .upload-card:focus { outline: none; }
+.access-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.access-form legend { padding: 0; font-size: .86rem; font-weight: 700; color: var(--text-dark); }
+.access-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; margin-top: 8px; }
+.access-choices label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 11px 12px; border: 1px solid var(--card-border-hover); border-radius: 8px; font-size: .86rem; font-weight: 600; color: var(--text-dark); cursor: pointer; transition: border-color .15s ease-out; }
+.access-choices label:hover { border-color: var(--primary-navy); }
+.access-choices label:has(input:checked) { border-color: var(--primary-navy); background: var(--primary-navy-subtle); }
+.access-choices input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary-navy); }
+.access-choices small { display: block; margin-top: 2px; font-size: .78rem; font-weight: 500; line-height: 1.45; color: var(--text-muted); }
+.access-table-wrap { overflow-x: auto; }
+.access-table { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.access-table :is(th, td) { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--card-border); text-align: left; vertical-align: top; color: var(--text-body); overflow-wrap: anywhere; }
+.access-table tbody tr:last-child > * { border-bottom: 0; }
+.access-table thead th { font-size: .78rem; color: var(--text-muted); white-space: nowrap; }
+.access-table tbody th { min-width: 180px; font-weight: 500; }
+.access-table tbody th :is(b, small) { display: block; }
+.access-table tbody th .upload-tag { display: inline-block; margin-top: 4px; }
+.access-table tbody th b { color: var(--text-dark); }
+.access-table tbody th small { font-size: .78rem; color: var(--text-muted); }
+.access-table .is-off :is(b, ul, td) { color: var(--text-muted); }
+.access-activity-anchor { min-width: 0; scroll-margin-top: 84px; }
+.access-page .upload-types b { margin-left: 4px; }
+@media (max-width: 820px) {
+  .access-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .access-table, .access-table tbody, .access-table tr, .access-table :is(th, td) { display: block; }
+  .access-table tr { padding: 12px 0; border-bottom: 1px solid var(--card-border); }
+  .access-table tr:last-child { border-bottom: 0; }
+  .access-table :is(th, td) { padding: 4px 0; border: 0; }
+  .access-table td:empty { display: none; }
+  .access-table td[data-label]::before { content: attr(data-label); display: block; font-size: .74rem; font-weight: 700; color: var(--text-muted); }
+}

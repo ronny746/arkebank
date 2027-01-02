@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
 
 type AiQuestion = {
   subject?: unknown;
@@ -147,7 +148,7 @@ async function generateDiagram({ apiKey, model, question, topic, subject }: { ap
 }
 
 export async function POST(request: Request) {
-  const authUser = extractAndVerifyToken(request);
+  const authUser = await authorize(request);
   if (!authUser) {
     return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
   }
@@ -343,6 +344,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: includeDiagrams ? 'Claude did not return safe diagrams for this brief. Try a smaller batch or a more specific topic.' : 'Claude returned incomplete questions. Try generating again.' }, { status: 502 });
     }
 
+    recordActivity(authUser, 'ai_paper_generated', { class_std: classStd, subject: subjects.join(', '), count: questions.length });
     return NextResponse.json({ success: true, questions, generatedCount: questions.length, provider: 'anthropic' });
   } catch (error) {
     console.error('AI paper generation failed:', error instanceof Error ? error.message : error);

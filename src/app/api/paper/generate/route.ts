@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
 import { NO_CASE_PARTS, resolveQuestionNegativeMarks, withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
@@ -18,7 +19,7 @@ const MAX_SCOPES = 400;
 
 export async function POST(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -124,7 +125,7 @@ export async function POST(req: Request) {
     // Tenant comes from the verified token: ARKE never samples TestlyPro.
     // Uploaded questions carry school marks and no penalty, which would break
     // the +4 / −1 scoring of a JEE or NEET paper.
-    applyTenantDatasetScope(baseMatch, authUser.tenantId, dataset, competitive ? [ARKE_ORIGINAL_DATASET] : []);
+    applyTenantDatasetScope(baseMatch, authUser, dataset, competitive ? [ARKE_ORIGINAL_DATASET] : []);
 
     if (class_std && class_std !== 'all') {
       const competitiveSource = competitive && ['JEE Main', 'JEE Advanced', 'NEET'].includes(competitiveExam);
@@ -134,7 +135,7 @@ export async function POST(req: Request) {
     }
     // Only uploaded questions have cases. Where they cannot appear the extra
     // condition would only stop Mongo from counting inside its index.
-    const mayHaveCases = !competitive && ['all', ARKE_ORIGINAL_DATASET].includes(dataset) && !tenantHiddenDatasets(authUser.tenantId).includes(ARKE_ORIGINAL_DATASET);
+    const mayHaveCases = !competitive && ['all', ARKE_ORIGINAL_DATASET].includes(dataset) && !tenantHiddenDatasets(authUser).includes(ARKE_ORIGINAL_DATASET);
     if (mayHaveCases) Object.assign(baseMatch, NO_CASE_PARTS);
     const exactScopes = exactScopesInput.filter((scope: unknown): scope is { subject: string; topic: string } =>
         Boolean(scope) && typeof (scope as { subject?: unknown }).subject === 'string' && typeof (scope as { topic?: unknown }).topic === 'string',
@@ -376,6 +377,7 @@ export async function POST(req: Request) {
       negative_marks: resolveQuestionNegativeMarks(q, negativeMarks),
     }));
 
+    recordActivity(authUser, 'paper_generated', { class_std: competitive ? competitiveExam : class_std, subject: effectivePlan.map((entry) => entry.subject).filter(Boolean).join(', '), count: formattedQuestions.length, dataset: asText(dataset, 'all') });
     return NextResponse.json({
       success: true,
       totalGenerated: formattedQuestions.length,

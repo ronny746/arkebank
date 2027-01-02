@@ -1,12 +1,14 @@
 import { delCache, delCachePattern } from '@/lib/cache';
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, ownerQuery } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
+import { t } from '@/lib/i18n';
 import { tenantDocumentQuery } from '@/lib/tenant';
 
 export async function POST(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -26,16 +28,24 @@ export async function POST(req: Request) {
       );
     }
 
-    const paperId = paper.id || `paper_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    // The paper lists print these, an administrator's list included, so one
+    // malformed paper must not be able to break somebody else's page.
+    const printed = [paper.title, paper.class_std, paper.subject, paper.instituteName, paper.timeAllowed, paper.totalMarks, paper.totalQuestions, paper.dataset, paper.createdAt];
+    if (printed.some((value) => typeof value === 'object' && value !== null)) {
+      return NextResponse.json({ success: false, error: t('api.access.badRequest') }, { status: 400 });
+    }
+
+    // A string only: an object here would act as a query on other papers.
+    const paperId = (typeof paper.id === 'string' && paper.id) || `paper_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const nowIso = new Date().toISOString();
 
     // MongoDB's internal `_id` is immutable. Saved-paper documents can carry
     // it back from a read, so never include it in the replacement `$set`.
-    const { _id: _ignoredMongoId, ...paperFields } = paper;
+    // Who made it is decided below, never by the request.
+    const { _id: _ignoredMongoId, createdBy: _ignoredOwner, ...paperFields } = paper;
     const paperDoc = {
       ...paperFields,
       id: paperId,
-      createdBy: authUser.email,
       tenantId: authUser.tenantId,
       updatedAt: nowIso,
       createdAt: paper.createdAt || nowIso,
@@ -49,11 +59,19 @@ export async function POST(req: Request) {
     // paper within the cache TTL shows the pre-edit copy.
     await delCache(`paper:${authUser.tenantId}:id:${paperId}`);
 
-    await papersCol.updateOne(
-      { id: paperId, ...tenantDocumentQuery(authUser.tenantId) },
-      { $set: paperDoc },
+    // The maker stays the maker: an administrator correcting a teacher's paper
+    // must not take it out of that teacher's list.
+    const saved = await papersCol.updateOne(
+      { id: paperId, ...tenantDocumentQuery(authUser.tenantId), ...ownerQuery(authUser) },
+      { $set: paperDoc, ...(authUser.isAdmin ? { $setOnInsert: { createdBy: authUser.email } } : {}) },
       { upsert: true }
-    );
+    ).catch((error: { code?: number }) => {
+      // The unique paper id already belongs to somebody else.
+      if (error.code === 11000) return null;
+      throw error;
+    });
+    if (!saved) return NextResponse.json({ success: false, error: t('api.access.notYourPaper') }, { status: 403 });
+    recordActivity(authUser, 'paper_saved', { title: String(paper.title), class_std: paper.class_std, subject: paper.subject, count: paper.questions.length });
 
     return NextResponse.json({
       success: true,

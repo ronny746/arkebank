@@ -2,9 +2,10 @@ import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promis
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Db } from 'mongodb';
-import { extractAndVerifyToken, type TokenPayload } from '@/lib/auth-token';
+import { authorize, type AuthUser } from '@/lib/access';
 import { delCachePattern } from '@/lib/cache';
-import { bankIdFor, imagesOf, isImageName, toBankQuestion, uploadKey, wholeCaseParts, type UploadedQuestion } from '@/lib/question-upload';
+import { isDatasetHiddenForTenant } from '@/lib/tenant';
+import { ARKE_ORIGINAL_DATASET, bankIdFor, imagesOf, isImageName, toBankQuestion, uploadKey, wholeCaseParts, type UploadedQuestion } from '@/lib/question-upload';
 
 /**
  * Uploads live in their own collection. The generator, bank and swap routes
@@ -14,10 +15,15 @@ import { bankIdFor, imagesOf, isImageName, toBankQuestion, uploadKey, wholeCaseP
 export type StoredUpload = UploadedQuestion & { _id: string; uploaded_by: string; created_at: Date; updated_at: Date; reviewed_by?: string };
 export const uploadsCollection = (db: Db) => db.collection<StoredUpload>('uploaded_questions');
 
-/** ARKE faculty only: these are ARKE's own questions. */
-export function arkeFaculty(req: Request): TokenPayload | null {
-  const user = extractAndVerifyToken(req);
-  return user?.tenantId === 'arke' ? user : null;
+/**
+ * ARKE only: these are ARKE's own questions. Uploading and reviewing needs the
+ * upload permission; using the approved ones only needs their dataset.
+ */
+export async function arkeFaculty(req: Request, need: 'upload' | 'dataset'): Promise<{ user: AuthUser } | { status: 401 | 403 }> {
+  const user = await authorize(req);
+  if (user?.tenantId !== 'arke') return { status: 401 };
+  const allowed = need === 'upload' ? user.can.upload : !isDatasetHiddenForTenant(user, ARKE_ORIGINAL_DATASET);
+  return allowed ? { user } : { status: 403 };
 }
 
 /**

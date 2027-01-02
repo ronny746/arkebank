@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
 import { getTeacherVisibleQuestionIssue, keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { pairingIdCandidates, questionIdVariants } from '@/lib/question-ids';
 import { applyTenantDatasetScope } from '@/lib/tenant';
@@ -13,7 +13,7 @@ type IncomingQuestion = Record<string, unknown>;
 
 export async function POST(req: Request) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Valid token required.' },
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     // Only an uploaded question may turn into another uploaded one.
     const scoped = (query: Record<string, unknown>, dataset?: unknown) => {
       const variants = questionIdVariants([...usedIds]);
-      return applyTenantDatasetScope(variants.length ? { ...query, _id: { $nin: variants } } : query, authUser.tenantId, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
+      return applyTenantDatasetScope(variants.length ? { ...query, _id: { $nin: variants } } : query, authUser, dataset, dataset === ARKE_ORIGINAL_DATASET ? [] : [ARKE_ORIGINAL_DATASET]);
     };
     const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 

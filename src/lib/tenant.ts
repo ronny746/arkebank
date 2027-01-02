@@ -1,4 +1,9 @@
+import type { DatasetAccess } from '@/lib/access-rules';
+
 export type TenantId = 'arke' | 'prepzo';
+
+/** Every dataset the `questions` collection holds. */
+const BANK_DATASET_IDS = ['core_en_hi', 'third_dataset', 'pyq', 'arke_original', 'testlypro'];
 
 export type TenantBrand = {
   id: TenantId;
@@ -49,18 +54,20 @@ const brands: Record<TenantId, TenantBrand> = {
 };
 
 /**
- * Applies the tenant's dataset visibility to a questions query. Always derive
- * `tenantId` from the verified token, never from the request body, so a client
- * cannot ask for a dataset its portal must not show.
+ * Applies the dataset visibility of a portal, or of one signed-in user, to a
+ * questions query. Always pass the user from `authorize`, never anything from
+ * the request body, so a client cannot ask for a dataset it must not see.
  */
 export function applyTenantDatasetScope<T extends Record<string, unknown>>(
   query: T,
-  tenantId: TenantId,
+  viewer: TenantId | DatasetAccess,
   requestedDataset?: unknown,
   /** Datasets this one query must also leave out. */
   alsoHidden: string[] = [],
 ): T {
+  const { tenantId, datasets } = accessOf(viewer);
   const hidden = [...new Set([...brands[tenantId].hiddenDatasets, ...alsoHidden])];
+  const visible = datasets && datasets.filter((id) => !hidden.includes(id));
   const requested = typeof requestedDataset === 'string' && requestedDataset && requestedDataset !== 'all'
     ? requestedDataset
     : null;
@@ -68,20 +75,32 @@ export function applyTenantDatasetScope<T extends Record<string, unknown>>(
   if (requested) {
     // An explicitly requested hidden dataset matches nothing rather than erroring,
     // so stale browser state degrades to an empty result.
-    scoped.dataset = hidden.includes(requested) ? { $in: [] } : requested;
+    scoped.dataset = (visible ? visible.includes(requested) : !hidden.includes(requested)) ? requested : { $in: [] };
+  } else if (visible) {
+    // A list of what is allowed, so a dataset added later stays closed.
+    scoped.dataset = { $in: visible };
   } else if (hidden.length) {
     scoped.dataset = { $nin: hidden };
   }
   return query;
 }
 
-export function isDatasetHiddenForTenant(tenantId: TenantId, dataset: unknown): boolean {
+const accessOf = (viewer: TenantId | DatasetAccess): DatasetAccess => (typeof viewer === 'string' ? { tenantId: viewer, datasets: null } : viewer);
+
+export function isDatasetHiddenForTenant(viewer: TenantId | DatasetAccess, dataset: unknown): boolean {
+  const { tenantId, datasets } = accessOf(viewer);
+  if (datasets && !datasets.includes(String(dataset))) return true;
   return typeof dataset === 'string' && brands[tenantId].hiddenDatasets.includes(dataset);
 }
 
-export function tenantHiddenDatasets(tenantId: TenantId): string[] {
-  return brands[tenantId].hiddenDatasets;
+export function tenantHiddenDatasets(viewer: TenantId | DatasetAccess): string[] {
+  const { tenantId, datasets } = accessOf(viewer);
+  const hidden = brands[tenantId].hiddenDatasets;
+  return datasets ? BANK_DATASET_IDS.filter((id) => hidden.includes(id) || !datasets.includes(id)) : hidden;
 }
+
+/** Datasets an administrator of this portal can give to a user. */
+export const tenantDatasets = (tenantId: TenantId): string[] => BANK_DATASET_IDS.filter((id) => !brands[tenantId].hiddenDatasets.includes(id));
 
 export function getTenantForHost(host: string | null | undefined): TenantBrand {
   const hostname = String(host || '').toLowerCase().split(':')[0];
@@ -109,3 +128,6 @@ export function tenantAdminEmails(tenantId: TenantId): string[] {
   if (tenantId === 'prepzo') return emailsFromEnv('PREPZO_ADMIN_EMAILS', []);
   return emailsFromEnv('ARKE_ADMIN_EMAILS', ['admin@arkescholar.com', 'rohit@arkescholar.com']);
 }
+
+/** Who may open Users & Access. They must be ARKE administrators as well. */
+export const userManagerEmails = (): string[] => emailsFromEnv('ARKE_USER_MANAGER_EMAILS', ['admin@arkescholar.com']);

@@ -24,7 +24,8 @@ interface QuestionCardProps {
   index: number;
   onImageZoom: (url: string, title?: string) => void;
   onInspectTags?: (question: any) => void;
-  onEditTags: (question: any) => void;
+  /** Left out when the person may not edit the bank. */
+  onEditTags?: (question: any) => void;
 }
 
 export default function QuestionCard({
@@ -126,7 +127,7 @@ export default function QuestionCard({
 
         <div className="card-right-actions">
           <span className="badge badge-id">#{q.id}</span>
-          <button
+          {onEditTags && <button
             type="button"
             onClick={() => onEditTags(q)}
             className="btn-card-action btn-edit-tag"
@@ -134,7 +135,7 @@ export default function QuestionCard({
           >
             <Pencil size={12} />
             <span>Edit Question</span>
-          </button>
+          </button>}
 
         </div>
       </div>

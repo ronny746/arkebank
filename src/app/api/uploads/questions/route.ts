@@ -4,6 +4,7 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { t } from '@/lib/i18n';
 import { UPLOAD_CHAPTERS } from '@/lib/upload-chapters';
 import { ARKE_ORIGINAL_DATASET, UPLOAD_STATUSES, UPLOAD_TYPES, bankIdFor, checkRecord, isUploadKey, uploadKey, type UploadStatus, type UploadedQuestion } from '@/lib/question-upload';
+import { recordActivity } from '@/lib/activity';
 import { arkeFaculty, hasMissingImage, imageLinks, publish, unpublish, uploadsCollection, type StoredUpload } from '@/lib/question-uploads-server';
 
 const PAGE_SIZE = 20;
@@ -22,11 +23,13 @@ const keysFrom = (value: unknown): string[] | null =>
   (Array.isArray(value) && value.length > 0 && value.length <= MAX_BATCH && value.every(isUploadKey) ? [...new Set(value as string[])] : null);
 
 export async function GET(req: Request) {
-  if (!arkeFaculty(req)) return refuse('api.upload.unauthorized', 401);
+  const params = new URL(req.url).searchParams;
+  // Paper Studio only needs the size of its ARKE Original tab.
+  const summary = params.get('summary') === '1';
+  const access = await arkeFaculty(req, summary ? 'dataset' : 'upload');
+  if ('status' in access) return refuse('api.upload.unauthorized', access.status);
   try {
-    const params = new URL(req.url).searchParams;
-    // Paper Studio only needs the size of its ARKE Original tab.
-    if (params.get('summary') === '1') {
+    if (summary) {
       const { db } = await connectToDatabase();
       return NextResponse.json({ success: true, published: await db.collection('questions').countDocuments({ dataset: ARKE_ORIGINAL_DATASET }) });
     }
@@ -62,8 +65,9 @@ export async function GET(req: Request) {
 
 /** Imports one batch. An existing question_id + lang is reported, never overwritten. */
 export async function POST(req: Request) {
-  const user = arkeFaculty(req);
-  if (!user) return refuse('api.upload.unauthorized', 401);
+  const access = await arkeFaculty(req, 'upload');
+  if ('status' in access) return refuse('api.upload.unauthorized', access.status);
+  const { user } = access;
   const body = await req.json().catch(() => null) as { records?: unknown } | null;
   if (!Array.isArray(body?.records) || !body.records.length || body.records.length > MAX_BATCH) return refuse('api.upload.badRequest', 400);
   try {
@@ -98,14 +102,16 @@ export async function POST(req: Request) {
     // repairs an earlier import that saved approved rows but failed to copy them.
     const stored = skipped.size ? await uploadsCollection(db).find({ _id: { $in: [...skipped] }, status: 'approved' }).toArray() : [];
     const published = await publish(db, [...inserted.filter((document) => document.status === 'approved'), ...stored]);
+    if (inserted.length) recordActivity(user, 'questions_uploaded', { count: inserted.length });
     return NextResponse.json({ success: true, inserted: inserted.length, skipped: [...skipped], heldForPictures: inserted.filter((document) => held.has(document._id)).length, published });
   } catch (error) { return failed(error); }
 }
 
 /** Changes the review status of the selected questions. */
 export async function PATCH(req: Request) {
-  const user = arkeFaculty(req);
-  if (!user) return refuse('api.upload.unauthorized', 401);
+  const access = await arkeFaculty(req, 'upload');
+  if ('status' in access) return refuse('api.upload.unauthorized', access.status);
+  const { user } = access;
   const body = await req.json().catch(() => null) as { ids?: unknown; status?: unknown } | null;
   const keys = keysFrom(body?.ids);
   const status = body?.status as UploadStatus;
@@ -134,19 +140,22 @@ export async function PATCH(req: Request) {
         throw error;
       }
     }
+    if (allowed.length) recordActivity(user, 'uploads_reviewed', { count: allowed.length, status });
     return NextResponse.json({ success: true, updated: allowed.length, blocked, published });
   } catch (error) { return failed(error); }
 }
 
 /** Removes uploads that are not approved, so a corrected row can be uploaded again. */
 export async function DELETE(req: Request) {
-  if (!arkeFaculty(req)) return refuse('api.upload.unauthorized', 401);
+  const access = await arkeFaculty(req, 'upload');
+  if ('status' in access) return refuse('api.upload.unauthorized', access.status);
   const body = await req.json().catch(() => null) as { ids?: unknown } | null;
   const keys = keysFrom(body?.ids);
   if (!keys) return refuse('api.upload.badRequest', 400);
   try {
     const { db } = await connectToDatabase();
     const { deletedCount } = await uploadsCollection(db).deleteMany({ _id: { $in: keys }, status: { $ne: 'approved' } });
+    if (deletedCount) recordActivity(access.user, 'uploads_deleted', { count: deletedCount });
     return NextResponse.json({ success: true, deleted: deletedCount });
   } catch (error) { return failed(error); }
 }

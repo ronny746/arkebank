@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize } from '@/lib/access';
+import { recordActivity } from '@/lib/activity';
 import { getTeacherVisibleQuestionIssue, keepTeacherSafeQuestions } from '@/lib/question-quality';
+import { t } from '@/lib/i18n';
 import { applyTenantDatasetScope, isDatasetHiddenForTenant } from '@/lib/tenant';
 
 export async function GET(
@@ -9,7 +11,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     const { id } = await context.params;
     const { db } = await connectToDatabase();
@@ -17,9 +19,11 @@ export async function GET(
     const filter: Record<string, unknown> = Number.isNaN(numericId)
       ? { $or: [{ _id: id }, { id }] }
       : { $or: [{ _id: id }, { id: numericId }] };
+    // Number ids repeat across datasets, so look only where this person may.
+    applyTenantDatasetScope(filter, authUser);
     const question = await db.collection('questions').findOne(filter);
     // A dataset hidden from this portal is reported exactly like a missing record.
-    if (!question || isDatasetHiddenForTenant(authUser.tenantId, question.dataset)) return NextResponse.json({ success: false, error: 'Question not found.' }, { status: 404 });
+    if (!question || isDatasetHiddenForTenant(authUser, question.dataset)) return NextResponse.json({ success: false, error: 'Question not found.' }, { status: 404 });
     if (getTeacherVisibleQuestionIssue(question)) {
       await keepTeacherSafeQuestions(db, [question]);
       return NextResponse.json({ success: false, error: 'This question is hidden because its source formatting needs administrator review.' }, { status: 422 });
@@ -36,7 +40,7 @@ export async function PATCH(
 ) {
   try {
     // 1. Strict Token Verification: Only authenticated admins can modify questions
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -46,6 +50,8 @@ export async function PATCH(
         { status: 401 }
       );
     }
+
+    if (!authUser.can.edit) return NextResponse.json({ success: false, error: t('api.access.forbidden') }, { status: 403 });
 
     const { id } = await context.params;
     const body = await req.json();
@@ -100,7 +106,7 @@ export async function PATCH(
 
     const filter: any = isNaN(Number(id)) ? { _id: id } : { $or: [{ _id: id }, { id: Number(id) }] };
     // Editing is access too: a portal cannot modify a dataset it must not show.
-    applyTenantDatasetScope(filter, authUser.tenantId);
+    applyTenantDatasetScope(filter, authUser);
 
     const result = await questionsCol.findOneAndUpdate(
       filter,
@@ -112,6 +118,7 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Question not found' }, { status: 404 });
     }
 
+    recordActivity(authUser, 'question_edited', { question: String(result.id ?? id), class_std: result.class_std, subject: result.subject, dataset: result.dataset });
     return NextResponse.json({
       success: true,
       message: 'Question updated successfully',

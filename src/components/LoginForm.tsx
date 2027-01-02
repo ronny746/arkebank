@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Mail, KeyRound, ShieldCheck, ArrowRight, RefreshCw, CheckCircle, Sparkles, Lock, ShieldAlert } from 'lucide-react';
+import { t } from '@/lib/i18n';
 import { getTenantForHost } from '@/lib/tenant';
 
 interface LoginFormProps {
@@ -10,7 +11,7 @@ interface LoginFormProps {
 }
 
 export default function LoginForm({ onSuccess }: LoginFormProps) {
-  const [step, setStep] = useState<'email' | 'otp'>('email');
+  const [step, setStep] = useState<'email' | 'otp' | 'password'>('email');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
@@ -50,6 +51,11 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
         throw new Error(data.error || 'Failed to send verification code');
       }
 
+      setOtp('');
+      if (data.method === 'password') {
+        setStep('password');
+        return;
+      }
       setDemoOtp(data.demoOtp);
       setSuccessMsg(`Security passcode sent to ${cleanEmail}`);
       setStep('otp');
@@ -66,8 +72,8 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    if (!otp || otp.length < 4) {
-      setError('Please enter the 6-digit verification passcode');
+    if (step === 'password' ? !otp.trim() : otp.length < 4) {
+      setError(step === 'password' ? t('login.password.missing') : 'Please enter the 6-digit verification passcode');
       return;
     }
 
@@ -76,7 +82,7 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
       const res = await fetch('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, otp })
+        body: JSON.stringify({ email: cleanEmail, otp: otp.trim() })
       });
       const data = await res.json();
 
@@ -169,6 +175,26 @@ export default function LoginForm({ onSuccess }: LoginFormProps) {
                 </>
               )}
             </button>
+          </form>
+        ) : step === 'password' ? (
+          <form noValidate onSubmit={handleVerifyOtp} className="login-form">
+            {/* Lets the browser's password manager pair the password with the email. */}
+            <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
+            <div className="form-group">
+              <div className="flex-between">
+                <label htmlFor="password" className="form-label">{t('login.password.label')}</label>
+                <button type="button" onClick={() => { setStep('email'); setError(null); setOtp(''); }} className="btn-text">{t('login.password.changeEmail')}</button>
+              </div>
+              <div className="input-group">
+                <KeyRound className="input-icon" size={18} />
+                <input id="password" name="password" type="password" autoComplete="current-password" placeholder={t('login.password.placeholder')} value={otp} onChange={(e) => setOtp(e.target.value)} className="form-input" autoFocus />
+              </div>
+            </div>
+            <button type="submit" disabled={loading} className="btn-primary btn-success">
+              {loading ? <RefreshCw className="spin-icon" size={18} /> : <ShieldCheck size={18} />}
+              <span>{loading ? t('login.password.checking') : t('login.password.submit')}</span>
+            </button>
+            <p className="login-subtitle">{t('login.password.forgot')}</p>
           </form>
         ) : (
           <form noValidate onSubmit={handleVerifyOtp} className="login-form">

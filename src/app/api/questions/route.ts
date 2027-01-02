@@ -1,7 +1,7 @@
 import { cached } from '@/lib/cache';
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { extractAndVerifyToken } from '@/lib/auth-token';
+import { authorize, accessKey } from '@/lib/access';
 import { withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
 async function listQuestions(req: Request, searchParams: URLSearchParams) {
   try {
     // 1. Strict Token Verification: Block unauthenticated scraping/direct access
-    const authUser = extractAndVerifyToken(req);
+    const authUser = await authorize(req);
     if (!authUser) {
       return NextResponse.json(
         {
@@ -92,7 +92,7 @@ async function listQuestions(req: Request, searchParams: URLSearchParams) {
     const isCompetitiveAssessment = format_scope === 'assessment'
       && ['JA', 'JM', 'NEET', 'JEE Main', 'JEE Advanced', 'Competitive Exam'].includes(class_std || '');
     // Uploaded questions have school marks and no penalty: not for JEE or NEET.
-    applyTenantDatasetScope(query, authUser.tenantId, dataset, isCompetitiveAssessment ? [ARKE_ORIGINAL_DATASET] : []);
+    applyTenantDatasetScope(query, authUser, dataset, isCompetitiveAssessment ? [ARKE_ORIGINAL_DATASET] : []);
 
     if (class_std && class_std !== 'all') {
       // Competitive papers are configured by exam, while their source questions
@@ -167,7 +167,7 @@ async function listQuestions(req: Request, searchParams: URLSearchParams) {
     // A portal that hides datasets always carries a `$nin` scope. Counting that
     // across ~3.5M rows is slow, so derive it from metadata minus the (indexed)
     // hidden-dataset count instead.
-    const hidden = tenantHiddenDatasets(authUser.tenantId);
+    const hidden = tenantHiddenDatasets(authUser);
     const onlyTenantScope = Object.keys(query).length === 1 && hidden.length > 0
       && typeof query.dataset === 'object' && query.dataset !== null && '$nin' in query.dataset;
 
@@ -175,7 +175,7 @@ async function listQuestions(req: Request, searchParams: URLSearchParams) {
     const countPromise = isUnfiltered
       ? questionsCol.estimatedDocumentCount()
       : onlyTenantScope
-        ? cached(`qcount:visible:${authUser.tenantId}`, 600, async () => {
+        ? cached(`qcount:visible:${accessKey(authUser)}`, 600, async () => {
             const [all, hiddenCount] = await Promise.all([
               questionsCol.estimatedDocumentCount(),
               questionsCol.countDocuments({ dataset: { $in: hidden } }),

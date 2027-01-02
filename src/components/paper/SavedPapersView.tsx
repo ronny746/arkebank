@@ -23,6 +23,7 @@ interface SavedPapersViewProps {
   onNavigateToGenerator: () => void;
   showToast: (msg: string) => void;
   tenant: TenantBrand;
+  canExams: boolean;
 }
 
 export default function SavedPapersView({
@@ -30,6 +31,7 @@ export default function SavedPapersView({
   onNavigateToGenerator,
   showToast,
   tenant,
+  canExams,
 }: SavedPapersViewProps) {
   const [papers, setPapers] = useState<SavedPaper[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -327,6 +329,7 @@ export default function SavedPapersView({
                     <ExternalLink size={13} />
                     <span>Open in Studio</span>
                   </button>
+                  {canExams && <>
                   <button type="button" onClick={() => setPaperForExam(paper)} className="btn-create-exam">
                     <span>Create Exam</span>
                   </button>
@@ -340,6 +343,7 @@ export default function SavedPapersView({
                     <UploadCloud size={13} />
                     <span>{uploadingPaperId === paper.id ? 'Uploading…' : `Upload to ${tenant.portalName}`}</span>
                   </button>
+                  </>}
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(paper)}

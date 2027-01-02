@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getTenantForRequest, tenantAdminEmails, type TenantId } from '@/lib/tenant';
+import { getTenantForRequest, type TenantId } from '@/lib/tenant';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'arke_scholars_jwt_secret_token_2026_948291048_ultra_secure';
 
@@ -7,6 +7,8 @@ export interface TokenPayload {
   email: string;
   role: string;
   tenantId: TenantId;
+  /** Only for users added in the portal; see PortalUser.sessionKey. */
+  sessionKey?: string;
   iat: number;
   exp: number;
 }
@@ -14,13 +16,14 @@ export interface TokenPayload {
 /**
  * Signs a URL-safe HMAC-SHA256 JWT token valid for 7 days
  */
-export function signToken(email: string, tenantId: TenantId, expiresInSeconds = 7 * 24 * 3600): string {
+export function signToken(email: string, tenantId: TenantId, sessionKey?: string, expiresInSeconds = 7 * 24 * 3600): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const payload: TokenPayload = {
     email: email.toLowerCase().trim(),
-    role: 'Authorized Administrator',
+    role: sessionKey ? 'Portal User' : 'Authorized Administrator',
     tenantId,
+    ...(sessionKey ? { sessionKey } : {}),
     iat: now,
     exp: now + expiresInSeconds,
   };
@@ -34,9 +37,10 @@ export function signToken(email: string, tenantId: TenantId, expiresInSeconds = 
 }
 
 /**
- * Verifies the token signature, expiration, and authorized email whitelist
+ * Verifies the token signature and expiry. That only proves who signed in:
+ * whether they still have access is decided by `authorize` in lib/access.
  */
-export function verifyToken(token: string | null | undefined): TokenPayload | null {
+function verifyToken(token: string | null | undefined): TokenPayload | null {
   if (!token || typeof token !== 'string') return null;
 
   try {
@@ -66,9 +70,7 @@ export function verifyToken(token: string | null | undefined): TokenPayload | nu
     // Tokens created before multi-tenant support are ARKE-only by definition.
     const tenantId: TenantId = payload.tenantId === 'prepzo' ? 'prepzo' : 'arke';
     payload.tenantId = tenantId;
-    if (!tenantAdminEmails(tenantId).includes(payload.email.toLowerCase().trim())) {
-      return null;
-    }
+    payload.email = payload.email.toLowerCase().trim();
 
     return payload;
   } catch (err) {
@@ -77,9 +79,10 @@ export function verifyToken(token: string | null | undefined): TokenPayload | nu
 }
 
 /**
- * Extracts and verifies token from Authorization header (Bearer <token>) OR Cookie (arke_session_token)
+ * Reads the token from the Authorization header (Bearer <token>) or the
+ * arke_session_token cookie. Routes must call `authorize` instead.
  */
-export function extractAndVerifyToken(req: Request): TokenPayload | null {
+export function readToken(req: Request): TokenPayload | null {
   const requestTenant = getTenantForRequest(req).id;
   const verifyForRequest = (token: string) => {
     const payload = verifyToken(token);

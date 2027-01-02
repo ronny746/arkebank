@@ -10,6 +10,7 @@ import {
 import MathRenderer from '../MathRenderer';
 import PaperPrintableDocument from './PaperPrintableDocument';
 import AiPaperStudioView from './AiPaperStudioView';
+import { callApi } from '@/components/upload/upload-client';
 import ExamCreatorModal from '../exams/ExamCreatorModal';
 import { paperMarking, QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType } from '@/lib/question-types';
 import type { TenantBrand } from '@/lib/tenant';
@@ -70,6 +71,7 @@ interface PaperGeneratorViewProps {
   tenant: TenantBrand;
   /** Reports the question count of the active dataset tab (header counter). */
   onDatasetCountChange?: (count: number) => void;
+  canExams: boolean;
 }
 
 /** Label of a format, including the types only uploaded questions have. */
@@ -157,6 +159,9 @@ const difficultyBand = (difficulty: QuestionItem['difficulty'], pyqMode = false)
   return 'Expert · Tier 4';
 };
 
+// Someone without Core EN/HI starts on the first dataset they do have.
+const firstVisibleDataset = (tenant: TenantBrand) => BANK_DATASETS.find(({ id }) => id !== 'all' && !tenant.hiddenDatasets.includes(id))?.id || 'all';
+
 export default function PaperGeneratorView({
   classesList,
   subjectsList,
@@ -167,11 +172,12 @@ export default function PaperGeneratorView({
   paperId,
   tenant,
   onDatasetCountChange,
+  canExams,
 }: PaperGeneratorViewProps) {
   const [studioSource, setStudioSource] = useState<'bank' | 'ai'>('bank');
   // Core EN/HI is the reviewed bank; "All datasets" also mixes the lower-
   // quality third dataset, so it is opt-in rather than the default.
-  const [bankDataset, setBankDataset] = useState<BankDataset>('core_en_hi');
+  const [bankDataset, setBankDataset] = useState<BankDataset>(() => firstVisibleDataset(tenant));
   // Active Studio Tab: editor | preview (student paper) | solutions (teacher key)
   const [studioTab, setStudioTab] = useState<'editor' | 'preview' | 'solutions'>('editor');
   const [builderMode, setBuilderMode] = useState<'configure' | 'edit'>('configure');
@@ -1714,6 +1720,8 @@ export default function PaperGeneratorView({
   // Direct Print Trigger
   const handlePrint = (mode: 'paper' | 'solutions') => {
     setStudioTab(mode === 'paper' ? 'preview' : 'solutions');
+    // For the activity list only, so a failure must not stop the print.
+    void callApi('/api/access/activity', { method: 'POST', body: JSON.stringify({ action: mode === 'paper' ? 'paper_printed' : 'solutions_printed', title: examTitle, class_std: paperClassLabel, subject: paperSubjectLabel, count: paperQuestions.length }) }).catch(() => undefined);
     setTimeout(() => {
       window.print();
     }, 400);
@@ -1868,6 +1876,11 @@ export default function PaperGeneratorView({
     if (next === 'arke_original' || bankDataset === 'arke_original') setQuestionType('all');
     setBankDataset(next);
   };
+  // Access changed while the page was open.
+  const lostDataset = tenant.hiddenDatasets.includes(bankDataset);
+  useEffect(() => {
+    if (lostDataset) chooseBankDataset(firstVisibleDataset(tenant));
+  }, [lostDataset]);
   const activeDatasetCount = bankDataset === 'all' ? allVisibleCount : (visibleBankDatasets.find((source) => source.id === bankDataset)?.count || 0);
   useEffect(() => {
     onDatasetCountChange?.(activeDatasetCount);
@@ -1962,10 +1975,10 @@ export default function PaperGeneratorView({
                 <span>Print Solutions</span>
               </button>
 
-              <button type="button" onClick={() => setExamCreatorOpen(true)} className="btn-studio-action btn-create-exam" title="Create a secure student exam from this paper">
+              {canExams && <button type="button" onClick={() => setExamCreatorOpen(true)} className="btn-studio-action btn-create-exam" title="Create a secure student exam from this paper">
                 <ShieldCheck size={13} />
                 <span>Create Exam</span>
-              </button>
+              </button>}
 
               <button
                 type="button"
