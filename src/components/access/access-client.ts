@@ -1,7 +1,8 @@
-import type { Permissions } from '@/lib/access-rules';
+import type { Limits, Permissions, Used } from '@/lib/access-rules';
 import type { ActivityAction } from '@/lib/activity-actions';
 
-export type Member = { email: string; name: string; datasets: string[]; can: Permissions; active: boolean; createdAt: string; lastActiveAt: string | null };
+export type Quota = { limits: Limits; used: Used };
+export type Member = Quota & { email: string; name: string; datasets: string[]; can: Permissions; active: boolean; createdAt: string; lastActiveAt: string | null };
 export type MemberList = { users: Member[]; datasets: string[]; admins: string[] };
 export type ActivityRow = { id: string; email: string; action: ActivityAction; detail: Record<string, string | number>; at: string };
 export type ActivityPage = { activity: ActivityRow[]; more: boolean; totals: Partial<Record<ActivityAction, number>> };

@@ -1,5 +1,5 @@
 import type { Db } from 'mongodb';
-import { ALL_PERMISSIONS, type DatasetAccess, type Permissions } from '@/lib/access-rules';
+import { ALL_PERMISSIONS, NO_LIMITS, usedThisMonth, type DatasetAccess, type Limits, type Permissions, type Usage, type Used } from '@/lib/access-rules';
 import { recordActivity } from '@/lib/activity';
 import { readToken } from '@/lib/auth-token';
 import { connectToDatabase } from '@/lib/mongodb';
@@ -10,12 +10,16 @@ import { getTenantForRequest, tenantAdminEmails, tenantHiddenDatasets, userManag
 export type PortalUser = {
   _id: string; tenantId: TenantId; email: string; name: string;
   datasets: string[]; can: Permissions; active: boolean;
+  /** Missing on users from before there were limits: no limit, nothing counted. */
+  limits?: Limits; usage?: Usage;
   password: string; sessionKey: string;
   loginFails: number; loginWindowEnds: Date | null;
   createdBy: string; createdAt: Date; updatedAt: Date; lastActiveAt: Date | null;
 };
 export type AuthUser = DatasetAccess & {
   email: string; name: string; can: Permissions;
+  /** Papers and exams per month, and how many were made in this one. */
+  limits: Limits; used: Used;
   /** Sees everyone's papers and exams. A member sees only their own. */
   isAdmin: boolean;
   /** May open Users & Access. */
@@ -24,6 +28,15 @@ export type AuthUser = DatasetAccess & {
 
 export const portalUsers = (db: Db) => db.collection<PortalUser>('portal_users');
 export const portalUserId = (tenantId: TenantId, email: string) => `${tenantId}:${email}`;
+
+const NOTHING_USED: Used = { papers: 0, exams: 0 };
+export const adminAccess = (email: string, tenantId: TenantId, name = email): AuthUser => ({
+  email, tenantId, name, datasets: null, can: ALL_PERMISSIONS, limits: NO_LIMITS, used: NOTHING_USED,
+  isAdmin: true, isManager: tenantId === 'arke' && userManagerEmails().includes(email),
+});
+export const memberAccess = ({ email, tenantId, name, datasets, can, limits, usage }: PortalUser): AuthUser => ({
+  email, tenantId, name, datasets, can, limits: limits || NO_LIMITS, used: usedThisMonth(usage, new Date()), isAdmin: false, isManager: false,
+});
 
 const ACTIVE_STEP_MS = 5 * 60 * 1000;
 
@@ -36,9 +49,7 @@ export async function authorize(req: Request): Promise<AuthUser | null> {
   const token = readToken(req);
   if (!token) return null;
   const { email, tenantId } = token;
-  if (tenantAdminEmails(tenantId).includes(email)) {
-    return { email, tenantId, name: email, datasets: null, can: ALL_PERMISSIONS, isAdmin: true, isManager: tenantId === 'arke' && userManagerEmails().includes(email) };
-  }
+  if (tenantAdminEmails(tenantId).includes(email)) return adminAccess(email, tenantId);
   if (!token.sessionKey) return null;
   const { db } = await connectToDatabase();
   const user = await portalUsers(db).findOne({ _id: portalUserId(tenantId, email) });
@@ -47,7 +58,7 @@ export async function authorize(req: Request): Promise<AuthUser | null> {
   if (!user.lastActiveAt || now.valueOf() - user.lastActiveAt.valueOf() > ACTIVE_STEP_MS) {
     portalUsers(db).updateOne({ _id: user._id }, { $set: { lastActiveAt: now } }).catch((error) => console.error('Last active not saved:', error));
   }
-  return { email, tenantId, name: user.name, datasets: user.datasets, can: user.can, isAdmin: false, isManager: false };
+  return memberAccess(user);
 }
 
 export async function authorizeManager(req: Request): Promise<AuthUser | null> {
@@ -71,7 +82,7 @@ export const accessKey = (user: DatasetAccess) => (user.datasets ? `${user.tenan
 
 /** What the page needs to show the right tabs. The API checks everything again. */
 export const profileOf = (user: AuthUser) => ({
-  email: user.email, name: user.name, tenantId: user.tenantId, can: user.can,
+  email: user.email, name: user.name, tenantId: user.tenantId, can: user.can, limits: user.limits, used: user.used,
   isAdmin: user.isAdmin, isManager: user.isManager, hiddenDatasets: tenantHiddenDatasets(user),
 });
 

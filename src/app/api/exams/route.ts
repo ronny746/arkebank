@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { randomBytes, randomUUID } from 'crypto';
 import { connectToDatabase } from '@/lib/mongodb';
 import { authorize, ownerQuery } from '@/lib/access';
+import { claimOne } from '@/lib/access-quota';
 import { recordActivity } from '@/lib/activity';
 import { t } from '@/lib/i18n';
 import { delCache } from '@/lib/cache';
@@ -68,7 +69,9 @@ export async function POST(req: Request) {
     tenantId: user.tenantId,
   };
   const { db } = await connectToDatabase();
-  await db.collection('exams').insertOne(exam);
+  const giveBack = await claimOne(user, 'exams');
+  if (!giveBack) return NextResponse.json({ success: false, error: t('api.access.examLimit', { limit: user.limits.exams ?? 0 }) }, { status: 403 });
+  await db.collection('exams').insertOne(exam).catch(async (error) => { await giveBack(); throw error; });
   await delCache(`exam:public:${user.tenantId}:${exam.slug}`);
   recordActivity(user, 'exam_created', { title: exam.title, count: uniqueQuestions.length });
   return NextResponse.json({

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Document } from 'mongodb';
+import { limitReached } from '@/lib/access-rules';
 import { recordActivity } from '@/lib/activity';
 import { connectToDatabase } from '@/lib/mongodb';
 import { arkeFaculty } from '@/lib/question-uploads-server';
@@ -71,6 +72,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, cells: Object.values(counts) });
     }
     const cells = mode === 'pick' ? readMixCells(body.cells, UPLOAD_TYPE_CODES) : null;
+    // One question is a swap inside a paper, which stays possible.
+    if (cells && cells.reduce((sum, cell) => sum + cell.count, 0) > 1 && limitReached(access.user, 'papers')) return refuse(t('api.access.paperLimit', { limit: access.user.limits.papers ?? 0 }), 403);
     if (!cells) return refuse(t('api.upload.badRequest'), 400);
 
     const questions: Document[] = [];

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { callApi } from '@/components/upload/upload-client';
-import { PERMISSIONS, readPermissions } from '@/lib/access-rules';
+import { LIMITED, LIMIT_CHOICES, NO_LIMITS, PERMISSIONS, readPermissions } from '@/lib/access-rules';
 import { t } from '@/lib/i18n';
 import type { Member } from './access-client';
 
@@ -17,6 +17,7 @@ export default function MemberForm({ member, datasets, onCancel, onDone }: {
   const [email, setEmail] = useState(member?.email || '');
   const [chosen, setChosen] = useState<string[]>(member?.datasets || []);
   const [can, setCan] = useState(() => readPermissions(member?.can));
+  const [limits, setLimits] = useState(member?.limits || NO_LIMITS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
@@ -29,7 +30,7 @@ export default function MemberForm({ member, datasets, onCancel, onDone }: {
     try {
       const data = await callApi<{ user: Member; password?: string }>('/api/access/users', {
         method: member ? 'PATCH' : 'POST',
-        body: JSON.stringify({ name, email, datasets: chosen, can, ...(member ? { action: 'save' } : {}) }),
+        body: JSON.stringify({ name, email, datasets: chosen, can, limits, ...(member ? { action: 'save' } : {}) }),
       });
       onDone(data.user, data.password);
     } catch (problem) {
@@ -65,6 +66,21 @@ export default function MemberForm({ member, datasets, onCancel, onDone }: {
             <label key={permission}>
               <input type="checkbox" checked={can[permission]} onChange={(event) => setCan((current) => ({ ...current, [permission]: event.target.checked }))} />
               <span>{t(`access.can.${permission}`)}<small>{t(`access.can.${permission}.help`)}</small></span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t('access.form.limits')}</legend>
+        <p>{t('access.form.limitsNote')}</p>
+        <div className="upload-filters access-limits">
+          {LIMITED.map((what) => (
+            <label key={what}>{t(`access.limit.${what}`)}
+              {/* Without the exam permission there is nothing to limit. */}
+              <select value={limits[what] ?? ''} disabled={what === 'exams' && !can.exams} onChange={(event) => setLimits((current) => ({ ...current, [what]: event.target.value ? Number(event.target.value) : null }))}>
+                <option value="">{t('access.limit.none')}</option>
+                {LIMIT_CHOICES.map((count) => <option key={count} value={count}>{t('access.limit.perMonth', { count })}</option>)}
+              </select>
             </label>
           ))}
         </div>

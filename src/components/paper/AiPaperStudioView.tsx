@@ -14,6 +14,7 @@ interface AiPaperStudioViewProps {
   subjectsList: string[];
   showToast: (message: string) => void;
   tenant: TenantBrand;
+  onSaved: () => void;
 }
 
 const DEFAULT_SUBJECTS = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Science', 'English', 'Reasoning'];
@@ -27,7 +28,7 @@ const EXAM_SUBJECTS: Record<string, string[]> = {
 
 const splitTerms = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
 
-export default function AiPaperStudioView({ classesList, subjectsList, showToast, tenant }: AiPaperStudioViewProps) {
+export default function AiPaperStudioView({ classesList, subjectsList, showToast, tenant, onSaved }: AiPaperStudioViewProps) {
   const classOptions = useMemo(() => Array.from(new Set([...DEFAULT_CLASSES, ...classesList])), [classesList]);
   const subjectOptions = useMemo(() => Array.from(new Set([...DEFAULT_SUBJECTS, ...subjectsList])), [subjectsList]);
   const schoolClassOptions = useMemo(() => {
@@ -184,6 +185,7 @@ export default function AiPaperStudioView({ classesList, subjectsList, showToast
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'Could not save the AI paper.');
       showToast('AI paper saved to the database.');
+      onSaved();
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Could not save the AI paper.');
     } finally {

@@ -7334,6 +7334,8 @@ div.exam-list-card {
 .access-choices label:has(input:checked) { border-color: var(--primary-navy); background: var(--primary-navy-subtle); }
 .access-choices input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary-navy); }
 .access-choices small { display: block; margin-top: 2px; font-size: .78rem; font-weight: 500; line-height: 1.45; color: var(--text-muted); }
+.access-limits { max-width: 460px; margin-top: 8px; }
+.access-month { margin: 0; padding: 0; list-style: none; white-space: nowrap; }
 .access-table-wrap { overflow-x: auto; }
 .access-table { width: 100%; border-collapse: collapse; font-size: .84rem; }
 .access-table :is(th, td) { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--card-border); text-align: left; vertical-align: top; color: var(--text-body); overflow-wrap: anywhere; }
@@ -7356,3 +7358,6 @@ div.exam-list-card {
   .access-table td:empty { display: none; }
   .access-table td[data-label]::before { content: attr(data-label); display: block; font-size: .74rem; font-weight: 700; color: var(--text-muted); }
 }
+.quota-note { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.quota-note span { padding: 7px 12px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg-white); color: var(--text-body); font-size: .84rem; font-weight: 700; }
+.quota-note .is-full { border-color: #FDA29B; background: #FEF3F2; color: #B42318; }

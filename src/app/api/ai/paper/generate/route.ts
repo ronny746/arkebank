@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { authorize } from '@/lib/access';
+import { limitReached } from '@/lib/access-rules';
 import { recordActivity } from '@/lib/activity';
+import { t } from '@/lib/i18n';
 
 type AiQuestion = {
   subject?: unknown;
@@ -152,6 +154,9 @@ export async function POST(request: Request) {
   if (!authUser) {
     return NextResponse.json({ success: false, error: 'Administrator authentication is required.' }, { status: 401 });
   }
+
+  // Said before the AI is paid for a paper that could not be saved.
+  if (limitReached(authUser, 'papers')) return NextResponse.json({ success: false, error: t('api.access.paperLimit', { limit: authUser.limits.papers ?? 0 }) }, { status: 403 });
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {

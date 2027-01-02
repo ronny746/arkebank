@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, UserPlus } from 'lucide-react';
 import { callApi } from '@/components/upload/upload-client';
-import { PERMISSIONS } from '@/lib/access-rules';
+import { LIMITED, PERMISSIONS } from '@/lib/access-rules';
 import { t } from '@/lib/i18n';
 import ActivityPanel from './ActivityPanel';
 import MemberForm from './MemberForm';
@@ -122,7 +122,7 @@ export default function UsersAccessView({ showToast }: { showToast: (message: st
             <table className="access-table">
               <thead><tr>
                 <th scope="col">{t('access.column.user')}</th><th scope="col">{t('access.column.datasets')}</th>
-                <th scope="col">{t('access.column.can')}</th><th scope="col">{t('access.column.lastActive')}</th><th scope="col">{t('access.column.actions')}</th>
+                <th scope="col">{t('access.column.can')}</th><th scope="col">{t('access.column.month')}</th><th scope="col">{t('access.column.lastActive')}</th><th scope="col">{t('access.column.actions')}</th>
               </tr></thead>
               <tbody>
                 {list.users.map((member) => {
@@ -133,6 +133,9 @@ export default function UsersAccessView({ showToast }: { showToast: (message: st
                       <th scope="row"><b>{member.name}</b><small>{member.email}</small>{!member.active && <span className="upload-tag is-later">{t('access.status.off')}</span>}</th>
                       <td data-label={t('access.column.datasets')}><ul className="upload-types">{member.datasets.map((id) => <li key={id}>{datasetName(id)}</li>)}</ul></td>
                       <td data-label={t('access.column.can')}>{allowed.length ? <ul className="upload-types">{allowed.map((name) => <li key={name}>{t(`access.can.${name}.short`)}</li>)}</ul> : <span className="upload-muted">{t('access.papersOnly')}</span>}</td>
+                      <td data-label={t('access.column.month')}><ul className="access-month">{LIMITED.filter((what) => what === 'papers' || member.can.exams).map((what) => (
+                        <li key={what}>{t(member.limits[what] === null ? `access.month.${what}` : `access.month.${what}.of`, { used: member.used[what], limit: member.limits[what] ?? 0 })}</li>
+                      ))}</ul></td>
                       <td data-label={t('access.column.lastActive')}>{member.lastActiveAt ? showTime(member.lastActiveAt) : t('access.never')}</td>
                       <td>
                         <div className="access-actions">

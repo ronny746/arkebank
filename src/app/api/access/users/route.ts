@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authorizeManager, portalUserId, portalUsers, type PortalUser } from '@/lib/access';
-import { readDatasets, readEmail, readName, readPermissions } from '@/lib/access-rules';
+import { authorizeManager, memberAccess, portalUserId, portalUsers, type PortalUser } from '@/lib/access';
+import { readDatasets, readEmail, readLimits, readName, readPermissions } from '@/lib/access-rules';
 import { recordActivity } from '@/lib/activity';
 import { t } from '@/lib/i18n';
 import { connectToDatabase } from '@/lib/mongodb';
@@ -14,7 +14,10 @@ const failed = (error: unknown) => {
 };
 
 /** Never includes the password hash or the session key. */
-const publicUser = ({ email, name, datasets, can, active, createdAt, lastActiveAt }: PortalUser) => ({ email, name, datasets, can, active, createdAt, lastActiveAt });
+const publicUser = (user: PortalUser) => {
+  const { email, name, datasets, can, limits, used } = memberAccess(user);
+  return { email, name, datasets, can, limits, used, active: user.active, createdAt: user.createdAt, lastActiveAt: user.lastActiveAt };
+};
 
 export async function GET(req: Request) {
   const manager = await authorizeManager(req);
@@ -37,6 +40,8 @@ export async function POST(req: Request) {
   if (!email) return refuse('api.access.badEmail', 400);
   if (!name) return refuse('api.access.badName', 400);
   if (!datasets) return refuse('api.access.badDatasets', 400);
+  const limits = readLimits(body?.limits);
+  if (!limits) return refuse('api.access.badLimits', 400);
   // An administrator's access comes from the server settings, not from here.
   if (tenantAdminEmails(manager.tenantId).includes(email)) return refuse('api.access.isAdmin', 409);
   try {
@@ -44,7 +49,7 @@ export async function POST(req: Request) {
     const now = new Date();
     const user: PortalUser = {
       _id: portalUserId(manager.tenantId, email), tenantId: manager.tenantId, email, name, datasets,
-      can: readPermissions(body?.can), active: true,
+      can: readPermissions(body?.can), limits, active: true,
       password: await hashPassword(password), sessionKey: newSessionKey(), loginFails: 0, loginWindowEnds: null,
       createdBy: manager.email, createdAt: now, updatedAt: now, lastActiveAt: null,
     };
@@ -61,7 +66,7 @@ export async function POST(req: Request) {
 }
 
 /**
- * Changes one user: `save` (name, datasets, permissions), `enable`, `disable`
+ * Changes one user: `save` (name, datasets, permissions, limits), `enable`, `disable`
  * or `reset` (new password). All of it applies from their very next click.
  */
 export async function PATCH(req: Request) {
@@ -80,7 +85,10 @@ export async function PATCH(req: Request) {
       const datasets = readDatasets(body.datasets, tenantDatasets(manager.tenantId));
       if (!name) return refuse('api.access.badName', 400);
       if (!datasets) return refuse('api.access.badDatasets', 400);
-      const user = await change({ name, datasets, can: readPermissions(body.can) });
+      // A page opened before limits existed sends none: keep what is stored.
+      const limits = body.limits === undefined ? undefined : readLimits(body.limits);
+      if (limits === null) return refuse('api.access.badLimits', 400);
+      const user = await change({ name, datasets, can: readPermissions(body.can), ...(limits ? { limits } : {}) });
       if (!user) return refuse('api.access.missing', 404);
       recordActivity(manager, 'user_changed', { target: email });
       return NextResponse.json({ success: true, user: publicUser(user) });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { 
   QuestionItem, 
   PaperMetadata, 
@@ -12,6 +12,8 @@ import PaperPrintableDocument from './PaperPrintableDocument';
 import AiPaperStudioView from './AiPaperStudioView';
 import { callApi } from '@/components/upload/upload-client';
 import ExamCreatorModal from '../exams/ExamCreatorModal';
+import QuotaNote from '../access/QuotaNote';
+import type { Quota } from '../access/access-client';
 import { paperMarking, QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType } from '@/lib/question-types';
 import type { TenantBrand } from '@/lib/tenant';
 import { DIFFICULTY_LEVELS, fitSplitToAvailability, hasShortfall, moveSplit, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
@@ -176,6 +178,12 @@ export default function PaperGeneratorView({
   canExams,
 }: PaperGeneratorViewProps) {
   const [studioSource, setStudioSource] = useState<'bank' | 'ai'>('bank');
+  const [quota, setQuota] = useState<Quota | null>(null);
+  const loadQuota = useCallback(async () => {
+    // Only a notice: the server decides, so the studio works without it too.
+    return callApi<{ user: Quota }>('/api/auth/me').then(({ user }) => { setQuota(user); return user; }).catch(() => null);
+  }, []);
+  useEffect(() => { void loadQuota(); }, [loadQuota, studioSource]);
   // Core EN/HI is the reviewed bank; "All datasets" also mixes the lower-
   // quality third dataset, so it is opt-in rather than the default.
   const [bankDataset, setBankDataset] = useState<BankDataset>(() => firstVisibleDataset(tenant));
@@ -1649,10 +1657,10 @@ export default function PaperGeneratorView({
   };
 
   // Save Paper
-  const handleSavePaper = async () => {
+  const handleSavePaper = async (): Promise<boolean> => {
     if (paperQuestions.length === 0) {
       showToast('Cannot save an empty paper.');
-      return;
+      return false;
     }
 
     setSaving(true);
@@ -1705,6 +1713,8 @@ export default function PaperGeneratorView({
         setActivePaperId(paperId);
         setActivePaperCreatedAt(createdAt);
         showToast('Paper saved to the shared database.');
+        void loadQuota();
+        return true;
       } else {
         const data = await res.json().catch(() => null);
         showToast(data?.error || 'Paper could not be saved to the database.');
@@ -1714,6 +1724,7 @@ export default function PaperGeneratorView({
     } finally {
       setSaving(false);
     }
+    return false;
   };
 
   const savePaperBrand = async () => {
@@ -1738,7 +1749,14 @@ export default function PaperGeneratorView({
   };
 
   // Direct Print Trigger
-  const handlePrint = (mode: 'paper' | 'solutions') => {
+  const handlePrint = async (mode: 'paper' | 'solutions') => {
+    // With a monthly limit a printed paper counts, and saving is what counts it.
+    // Asked again here: the limit may be new since this page was opened.
+    if (!activePaperId) {
+      const current = await loadQuota();
+      if (!current) return showToast(t('api.access.failed'));
+      if (current.limits.papers !== null && !(await handleSavePaper())) return;
+    }
     setStudioTab(mode === 'paper' ? 'preview' : 'solutions');
     // For the activity list only, so a failure must not stop the print.
     void callApi('/api/access/activity', { method: 'POST', body: JSON.stringify({ action: mode === 'paper' ? 'paper_printed' : 'solutions_printed', title: examTitle, class_std: paperClassLabel, subject: paperSubjectLabel, count: paperQuestions.length }) }).catch(() => undefined);
@@ -1915,7 +1933,8 @@ export default function PaperGeneratorView({
     return (
       <div className="paper-generator-wrapper ai-paper-generator-wrapper">
         {studioSourceTabs}
-        <AiPaperStudioView classesList={classesList} subjectsList={subjectsList} showToast={showToast} tenant={tenant} />
+        <QuotaNote quota={quota} canExams={canExams} />
+        <AiPaperStudioView classesList={classesList} subjectsList={subjectsList} showToast={showToast} tenant={tenant} onSaved={() => void loadQuota()} />
       </div>
     );
   }
@@ -1923,6 +1942,7 @@ export default function PaperGeneratorView({
   return (
     <div className={`paper-generator-wrapper ${studioFocusMode && builderMode === 'edit' ? 'studio-focus-mode' : ''}`}>
       {studioSourceTabs}
+      <QuotaNote quota={quota} canExams={canExams} />
       {bankDatasetTabs}
       {/* Top Paper Studio Navigation & Quick Actions Bar */}
       {builderMode === 'edit' && <div className="paper-studio-nav">
@@ -1966,7 +1986,7 @@ export default function PaperGeneratorView({
             <>
               <button
                 type="button"
-                onClick={handleSavePaper}
+                onClick={() => void handleSavePaper()}
                 disabled={saving}
                 className="btn-studio-action btn-save"
                 title="Save paper to library"
@@ -1977,7 +1997,7 @@ export default function PaperGeneratorView({
 
               <button
                 type="button"
-                onClick={() => handlePrint('paper')}
+                onClick={() => void handlePrint('paper')}
                 className="btn-studio-action btn-print-paper"
                 title="Print student question paper"
               >
@@ -1987,7 +2007,7 @@ export default function PaperGeneratorView({
 
               <button
                 type="button"
-                onClick={() => handlePrint('solutions')}
+                onClick={() => void handlePrint('solutions')}
                 className="btn-studio-action btn-print-sol"
                 title="Print teacher solutions booklet"
               >
@@ -3121,7 +3141,7 @@ export default function PaperGeneratorView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handlePrint('paper')}
+                  onClick={() => void handlePrint('paper')}
                   className="btn-toolbar-print"
                 >
                   <Printer size={14} />
@@ -3151,7 +3171,7 @@ export default function PaperGeneratorView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handlePrint('solutions')}
+                  onClick={() => void handlePrint('solutions')}
                   className="btn-toolbar-print"
                 >
                   <Printer size={14} />
@@ -3174,7 +3194,7 @@ export default function PaperGeneratorView({
       )}
 
       {examCreatorOpen && (
-        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: paperClassLabel, subject: paperSubjectLabel, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions: paperInstructions }} onClose={() => setExamCreatorOpen(false)} showToast={showToast} />
+        <ExamCreatorModal paper={{ id: 'paper-generator-draft', title: examTitle, instituteName, class_std: paperClassLabel, subject: paperSubjectLabel, timeAllowed, totalMarks, totalQuestions: paperQuestions.length, createdAt: '', updatedAt: '', questions: paperQuestions, instructions: paperInstructions }} onClose={() => { setExamCreatorOpen(false); void loadQuota(); }} showToast={showToast} />
       )}
     </div>
   );

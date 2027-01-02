@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { authorize } from '@/lib/access';
+import { limitReached } from '@/lib/access-rules';
 import { recordActivity } from '@/lib/activity';
 import { NO_CASE_PARTS, resolveQuestionNegativeMarks, withQuestionType } from '@/lib/question-types';
 import { keepTeacherSafeQuestions } from '@/lib/question-quality';
@@ -29,6 +30,9 @@ export async function POST(req: Request) {
         { status: 401 }
       );
     }
+
+    // Said before the work, not after it: this paper could not be saved.
+    if (limitReached(authUser, 'papers')) return NextResponse.json({ success: false, error: t('api.access.paperLimit', { limit: authUser.limits.papers ?? 0 }) }, { status: 403 });
 
     const body = await req.json();
     const {

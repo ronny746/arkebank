@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import { verifyOtp } from '@/lib/otp-store';
-import { profileOf, signInWithPassword } from '@/lib/access';
-import { ALL_PERMISSIONS } from '@/lib/access-rules';
+import { adminAccess, memberAccess, profileOf, signInWithPassword } from '@/lib/access';
 import { recordActivity } from '@/lib/activity';
 import { signToken } from '@/lib/auth-token';
 import { t } from '@/lib/i18n';
-import { getTenantForRequest, tenantAdminEmails, userManagerEmails } from '@/lib/tenant';
+import { getTenantForRequest, tenantAdminEmails } from '@/lib/tenant';
 
 export async function POST(req: Request) {
   try {
@@ -31,7 +30,7 @@ export async function POST(req: Request) {
       token = signToken(normalizedEmail, tenant.id);
       const displayName = normalizedEmail === 'rohit@arkescholar.com' ? 'Rohit Rana' : `${tenant.name} Administrator`;
       userObj = {
-        ...profileOf({ email: normalizedEmail, tenantId: tenant.id, name: displayName, datasets: null, can: ALL_PERMISSIONS, isAdmin: true, isManager: tenant.id === 'arke' && userManagerEmails().includes(normalizedEmail) }),
+        ...profileOf(adminAccess(normalizedEmail, tenant.id, displayName)),
         role: 'Verified Administrator',
       };
       recordActivity({ email: normalizedEmail, tenantId: tenant.id }, 'login');
@@ -45,7 +44,7 @@ export async function POST(req: Request) {
       }
       const { user } = result;
       token = signToken(user.email, tenant.id, user.sessionKey);
-      userObj = { ...profileOf({ email: user.email, tenantId: tenant.id, name: user.name, datasets: user.datasets, can: user.can, isAdmin: false, isManager: false }), role: 'Portal User' };
+      userObj = { ...profileOf(memberAccess(user)), role: 'Portal User' };
     }
 
     const response = NextResponse.json({
