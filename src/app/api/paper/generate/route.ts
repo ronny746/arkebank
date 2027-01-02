@@ -6,7 +6,7 @@ import { keepTeacherSafeQuestions } from '@/lib/question-quality';
 import { applyTenantDatasetScope, tenantHiddenDatasets } from '@/lib/tenant';
 import { ARKE_ORIGINAL_DATASET } from '@/lib/question-upload';
 import { questionIdVariants } from '@/lib/question-ids';
-import { allocateDifficultyTargets, DIFFICULTY_LEVELS, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
+import { allocateDifficultyTargets, DIFFICULTY_LEVELS, NEAREST_LEVELS, fillTargets, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
 import { isUploadedQuestion } from '@/lib/uploaded-paper';
 import { buildSubjectPlan, planSlices, planTotal, type SubjectPlanEntry } from '@/lib/paper-plan';
@@ -50,6 +50,9 @@ export async function POST(req: Request) {
       competitiveExam = '',
       enforceAssessmentRule = true,
     } = body;
+    // Opt-in: a level that runs short is filled from the nearest level. Without
+    // it the split is exact and a shortage is an error.
+    const autoFill = body?.autoFill === true;
     // 'availability' answers "how many questions exist per level for this
     // scope?" without sampling, so Paper Studio can warn before generating.
     const availabilityOnly = body?.mode === 'availability';
@@ -199,13 +202,18 @@ export async function POST(req: Request) {
     // above it is "enough", and a bounded count stays cheap on huge scopes.
     // Totals per level feed the "Adjust split" panel; slice rows say exactly
     // which subject/format is short.
+    // Auto-fill may also use a sibling format's spare questions, so there "enough"
+    // means enough for the whole subject.
+    const countLimit = (slice: Slice) => (autoFill
+      ? slices.filter((other) => other.subject === slice.subject).reduce((sum, other) => sum + other.count, 0)
+      : slice.count);
     const countAvailability = async (): Promise<DifficultyAvailability & { slices: Array<{ subject: string; format: string; level: DifficultyLevel; needed: number; available: number }> }> => {
       const rows = await Promise.all(slices.flatMap((slice) => DIFFICULTY_LEVELS.map(async (level) => ({
         subject: slice.subject,
         format: slice.format,
         level,
         needed: slice.targets[level],
-        available: await questionsCol.countDocuments({ ...slice.match, difficulty: { $in: levelTiers[level] } }, { limit: slice.count, maxTimeMS: QUERY_TIME_LIMIT_MS }),
+        available: await questionsCol.countDocuments({ ...slice.match, difficulty: { $in: levelTiers[level] } }, { limit: countLimit(slice), maxTimeMS: QUERY_TIME_LIMIT_MS }),
       }))));
       const levels = Object.fromEntries(DIFFICULTY_LEVELS.map((level) => {
         const levelRows = rows.filter((row) => row.level === level);
@@ -214,7 +222,26 @@ export async function POST(req: Request) {
           available: levelRows.reduce((sum, row) => sum + row.available, 0),
         }];
       })) as DifficultyAvailability['levels'];
-      return { requested: totalCount, levels, slices: rows };
+      if (!autoFill) return { requested: totalCount, levels, slices: rows };
+
+      // Filled per slice, as sampling does: one subject's spare questions must
+      // not hide another subject's gap.
+      const filled = slices.map((slice, index) => {
+        const sliceRows = rows.slice(index * DIFFICULTY_LEVELS.length, (index + 1) * DIFFICULTY_LEVELS.length);
+        return fillTargets(slice.targets, Object.fromEntries(sliceRows.map((row) => [row.level, row.available])) as Record<DifficultyLevel, number>);
+      });
+      for (const level of DIFFICULTY_LEVELS) {
+        levels[level].planned = levels[level].needed;
+        levels[level].needed = filled.reduce((sum, targets) => sum + targets[level], 0);
+      }
+      // A subject's formats can stand in for each other, so the paper is only
+      // short when the whole subject is.
+      const missing = [...new Set(slices.map((slice) => slice.subject))].reduce((sum, name) => {
+        const wanted = slices.filter((slice) => slice.subject === name).reduce((total, slice) => total + slice.count, 0);
+        const found = rows.filter((row) => row.subject === name).reduce((total, row) => total + row.available, 0);
+        return sum + Math.max(0, wanted - found);
+      }, 0);
+      return { requested: totalCount, levels, slices: rows, missing };
     };
 
     if (availabilityOnly) {
@@ -234,8 +261,10 @@ export async function POST(req: Request) {
       for (let attempt = 0; attempt < 3 && safe.length < count; attempt += 1) {
         const needed = count - safe.length;
         if (seen.size) {
-          // String + ObjectId forms, so retries skip rows already picked.
-          tierMatch._id = { $nin: questionIdVariants([...seen]) };
+          // String + ObjectId forms, so retries skip rows already picked, on top
+          // of the paper's own questions that a top-up excludes.
+          const excluded = (match._id as { $nin?: unknown[] } | undefined)?.$nin || [];
+          tierMatch._id = { $nin: [...excluded, ...questionIdVariants([...seen])] };
         }
         const pipeline = [
           { $match: tierMatch },
@@ -263,22 +292,29 @@ export async function POST(req: Request) {
     // level, e.g. Core EN/HI has no Tough Mathematics numerical. Fill such a
     // gap from a sibling format of the SAME subject and SAME level: subject
     // quota and difficulty split stay exact, only the format split shifts,
-    // and the teacher is told.
+    // and the teacher is told. With auto-fill, the slice's own nearest level is
+    // tried first, then the siblings at any level.
     const formatSwaps: string[] = [];
     for (let index = 0; index < slices.length; index += 1) {
       const slice = slices[index];
       const siblings = slices.map((other, otherIndex) => ({ other, otherIndex }))
         .filter(({ other, otherIndex }) => otherIndex !== index && other.subject === slice.subject);
-      if (!siblings.length) continue;
+      if (!siblings.length && !autoFill) continue;
       for (let levelIndex = 0; levelIndex < DIFFICULTY_LEVELS.length; levelIndex += 1) {
         const level = DIFFICULTY_LEVELS[levelIndex];
         let missing = slice.targets[level] - sliceDocs[index][levelIndex].length;
-        for (const { other, otherIndex } of siblings) {
+        const sources = autoFill
+          ? [
+            ...NEAREST_LEVELS[level].map((from) => ({ other: slice, otherIndex: index, from })),
+            ...siblings.flatMap((sibling) => [level, ...NEAREST_LEVELS[level]].map((from) => ({ ...sibling, from }))),
+          ]
+          : siblings.map((sibling) => ({ ...sibling, from: level }));
+        for (const { other, otherIndex, from } of sources) {
           if (missing <= 0) break;
           const taken = new Set(sliceDocs.flat(2).map((doc) => String(doc._id || doc.id)));
-          const extra = await sampleTier({ ...other.match, _id: { $nin: questionIdVariants([...taken]) } }, { $in: levelTiers[level] }, missing);
-          sliceDocs[otherIndex][levelIndex].push(...extra);
-          if (extra.length) formatSwaps.push(t('api.paper.formatSwap', { subject: slice.subject, count: extra.length, from: slice.format, to: other.format, level: t(`paper.difficulty.label.${level}`) }));
+          const extra = await sampleTier({ ...other.match, _id: { $nin: questionIdVariants([...taken]) } }, { $in: levelTiers[from] }, missing);
+          sliceDocs[otherIndex][DIFFICULTY_LEVELS.indexOf(from)].push(...extra);
+          if (extra.length && otherIndex !== index) formatSwaps.push(t('api.paper.formatSwap', { subject: slice.subject, count: extra.length, from: slice.format, to: other.format, level: t(`paper.difficulty.label.${level}`), toLevel: t(`paper.difficulty.label.${from}`) }));
           missing -= extra.length;
         }
       }
@@ -301,7 +337,7 @@ export async function POST(req: Request) {
       }
     });
 
-    // Never backfill a missing difficulty with another level, and never hand
+    // Without auto-fill a missing difficulty is never backfilled, and we never hand
     // back fewer questions than asked: the teacher is told exactly which
     // subject/level is short so Paper Studio can offer a split that fits.
     const deficit = totalCount - allQuestions.length;
@@ -319,7 +355,10 @@ export async function POST(req: Request) {
         .join(', ');
       return NextResponse.json({
         success: false,
-        error: t('api.paper.shortfall', { details: details || `${allQuestions.length}/${totalCount}` }),
+        // With auto-fill every level was already tried, so a new split cannot help.
+        error: autoFill
+          ? t('paper.difficulty.notEnoughTotal', { available: allQuestions.length, requested: totalCount })
+          : t('api.paper.shortfall', { details: details || `${allQuestions.length}/${totalCount}` }),
         available: allQuestions.length,
         requested: totalCount,
         ...(availability ? { availability } : {}),

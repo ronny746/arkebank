@@ -3737,8 +3737,6 @@ body {
 
 .difficulty-inputs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(112px, .34fr)) auto;
-  align-items: end;
   gap: 10px;
   padding: 10px;
   border: 1px solid #DCE5F0;
@@ -3756,7 +3754,7 @@ body {
 
 .difficulty-input {
   display: grid;
-  grid-template-columns: 1fr 42px auto;
+  grid-template-columns: 132px minmax(0, 1fr) 48px auto;
   align-items: center;
   gap: 5px;
   color: #475569;
@@ -3764,8 +3762,8 @@ body {
   font-weight: 800;
 }
 
-.difficulty-input input {
-  width: 42px;
+.difficulty-input input[type='number'] {
+  width: 48px;
   height: 30px;
   box-sizing: border-box;
   border: 1px solid #CBD5E1;
@@ -3784,20 +3782,25 @@ body {
 .difficulty-input-easy input { border-color: #6EE7B7; }
 .difficulty-input-medium input { border-color: #FCD34D; }
 .difficulty-input-hard input { border-color: #FDA4AF; }
+.difficulty-input input[type='range'] { width: 100%; height: 32px; margin: 0; cursor: pointer; }
+.difficulty-input-easy input[type='range'] { accent-color: #087A46; }
+.difficulty-input-medium input[type='range'] { accent-color: #B45309; }
+.difficulty-input-hard input[type='range'] { accent-color: #B42318; }
 .difficulty-input b { color: #94A3B8; font-size: .7rem; }
 
-.difficulty-total {
-  align-self: center;
-  border-radius: 999px;
-  padding: 5px 8px;
-  font-size: .68rem;
-  font-weight: 800;
-  white-space: nowrap;
+.difficulty-autofill {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #E2E8F0;
+  color: #475569;
+  font-size: .72rem;
+  line-height: 1.45;
+  cursor: pointer;
 }
-
-.difficulty-total.is-valid { background: #ECFDF5; color: #087A46; }
-.difficulty-total.is-invalid, .ratio-total-invalid { color: #B42318; }
-.difficulty-total.is-invalid { background: #FFF1F2; }
+.difficulty-autofill input { width: 18px; height: 18px; margin: 0; accent-color: #1F3268; cursor: pointer; }
+.difficulty-autofill b { display: block; color: #0F172A; }
 
 /* Per-level availability under the difficulty inputs (Balance step). */
 .difficulty-availability {
@@ -3814,6 +3817,7 @@ body {
 .difficulty-availability-title { font-weight: 800; color: #0F172A; }
 .difficulty-availability ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .difficulty-availability li { font-weight: 700; }
+.difficulty-availability-short { color: #B42318; font-weight: 700; }
 .difficulty-availability li.is-ok { color: #087A46; }
 .difficulty-availability li.is-short { color: #B42318; }
 .difficulty-availability li.is-unused { color: #94A3B8; font-weight: 600; }
@@ -3833,15 +3837,10 @@ body {
 .difficulty-adjust-button:hover { background: #B42318; color: #FFFFFF; }
 .difficulty-adjust-button:focus-visible { outline: 2px solid #B42318; outline-offset: 2px; }
 
-@media (max-width: 860px) {
-  .difficulty-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .difficulty-inputs > p, .difficulty-total { grid-column: 1 / -1; }
-}
-
 @media (max-width: 540px) {
-  .difficulty-inputs { grid-template-columns: 1fr; }
-  .difficulty-input { grid-template-columns: 1fr 56px auto; }
-  .difficulty-input input { width: 56px; }
+  /* Name on its own line, so the slider keeps a usable length. */
+  .difficulty-input { grid-template-columns: minmax(0, 1fr) 48px auto; }
+  .difficulty-input > span { grid-column: 1 / -1; }
 }
 
 .ratio-quick-presets {

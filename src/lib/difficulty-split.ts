@@ -4,11 +4,57 @@
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export const DIFFICULTY_LEVELS: DifficultyLevel[] = ['easy', 'medium', 'hard'];
 
-export type LevelAvailability = { needed: number; available: number };
+// `planned` is the count before auto-fill moved questions between levels.
+export type LevelAvailability = { needed: number; available: number; planned?: number };
 export type DifficultyAvailability = {
   requested: number;
   levels: Record<DifficultyLevel, LevelAvailability>;
+  /** Auto-fill only: questions no level of the scope can supply. */
+  missing?: number;
 };
+
+// Nearest level first. Decides both which level fills a gap and which slider
+// gives way when another one moves.
+export const NEAREST_LEVELS: Record<DifficultyLevel, DifficultyLevel[]> = {
+  easy: ['medium', 'hard'],
+  medium: ['easy', 'hard'],
+  hard: ['medium', 'easy'],
+};
+
+/**
+ * Sets one level and lets the nearest level absorb the change, so the split
+ * always totals 100. Only one other level moves (unless it hits 0), which means
+ * setting Easy and Tough never disturbs each other.
+ */
+export function moveSplit(split: Record<DifficultyLevel, number>, level: DifficultyLevel, rawValue: number): Record<DifficultyLevel, number> {
+  const value = Math.min(100, Math.max(0, Math.round(rawValue) || 0));
+  const [first, second] = NEAREST_LEVELS[level];
+  const rest = 100 - value;
+  const secondValue = Math.min(split[second], rest);
+  return { ...split, [level]: value, [second]: secondValue, [first]: rest - secondValue };
+}
+
+/**
+ * Auto-fill: covers each level's gap from the nearest level with spare
+ * questions. A gap nothing can cover stays on its own level, so the counts
+ * still sum to the request.
+ */
+export function fillTargets(targets: Record<DifficultyLevel, number>, available: Record<DifficultyLevel, number>): Record<DifficultyLevel, number> {
+  const filled = { ...targets };
+  for (const level of DIFFICULTY_LEVELS) filled[level] = Math.min(targets[level], available[level]);
+  const unfilled = { easy: 0, medium: 0, hard: 0 };
+  for (const level of DIFFICULTY_LEVELS) {
+    let gap = Math.max(0, targets[level] - available[level]);
+    for (const from of NEAREST_LEVELS[level]) {
+      const moved = Math.min(gap, available[from] - filled[from]);
+      filled[from] += moved;
+      gap -= moved;
+    }
+    unfilled[level] = gap;
+  }
+  for (const level of DIFFICULTY_LEVELS) filled[level] += unfilled[level];
+  return filled;
+}
 
 /**
  * Largest-remainder allocation: turns integer percentages into question counts

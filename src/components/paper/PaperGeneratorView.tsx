@@ -13,7 +13,7 @@ import AiPaperStudioView from './AiPaperStudioView';
 import ExamCreatorModal from '../exams/ExamCreatorModal';
 import { paperMarking, QUESTION_TYPE_OPTIONS, resolveQuestionNegativeMarks, type QuestionType } from '@/lib/question-types';
 import type { TenantBrand } from '@/lib/tenant';
-import { DIFFICULTY_LEVELS, fitSplitToAvailability, hasShortfall, type DifficultyAvailability } from '@/lib/difficulty-split';
+import { DIFFICULTY_LEVELS, fitSplitToAvailability, hasShortfall, moveSplit, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
 import { answerWithUnit, groupMixUnits, isCorrectOption, isUploadedQuestion, moveQuestionBlock, questionBlock, type MixRow } from '@/lib/uploaded-paper';
 import { isUploadedOnlyType } from '@/lib/question-types';
@@ -564,19 +564,19 @@ export default function PaperGeneratorView({
     setPickerSubject(nextSubjects[0]);
   };
 
-  // Exact percentage inputs are the source of truth. A 100% hard blueprint
-  // must stay hard end-to-end; no slider is allowed to silently rebalance it.
+  // The split the teacher sees is what is sent. Moving one level changes the
+  // nearest one only, so the total is always 100 and a 100% tough paper stays so.
   const [easyPct, setEasyPct] = useState<number>(30);
   const [medPct, setMedPct] = useState<number>(50);
   const [hardPct, setHardPct] = useState<number>(20);
   const includesExpertTier = !isCompetitive || competitiveExam === 'JEE Advanced';
-  const difficultyTotal = easyPct + medPct + hardPct;
-  const difficultyIsValid = difficultyTotal === 100;
-  const updateDifficulty = (level: 'easy' | 'medium' | 'hard', rawValue: string) => {
-    const value = Math.min(100, Math.max(0, Number.parseInt(rawValue, 10) || 0));
-    if (level === 'easy') setEasyPct(value);
-    if (level === 'medium') setMedPct(value);
-    if (level === 'hard') setHardPct(value);
+  // On by default: most papers stopped because one level had too few questions.
+  const [autoFillLevels, setAutoFillLevels] = useState(true);
+  const updateDifficulty = (level: DifficultyLevel, rawValue: string) => {
+    const next = moveSplit({ easy: easyPct, medium: medPct, hard: hardPct }, level, Number(rawValue));
+    setEasyPct(next.easy);
+    setMedPct(next.medium);
+    setHardPct(next.hard);
   };
 
   // Active Questions in Paper
@@ -1163,7 +1163,7 @@ export default function PaperGeneratorView({
           topics: activePreviewScopes.map((scope) => scope.topic),
           scopes: activePreviewScopes,
           totalQuestions: remaining, lang: selectedLang,
-          difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct },
+          difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct }, autoFill: autoFillLevels,
           dataset: bankDataset, hasImageOnly, pyqOnly, questionType, marksPerQuestion, negativeMarks,
           assessmentTarget, assessmentType, competitiveExam: isCompetitive ? competitiveExam : undefined,
           enforceAssessmentRule: false,
@@ -1279,7 +1279,7 @@ export default function PaperGeneratorView({
     topics: selectedTopics,
     scopes: topicSelections,
     totalQuestions: remainingSlots,
-    difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct },
+    difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct }, autoFill: autoFillLevels,
     lang: selectedLang,
     hasImageOnly,
     pyqOnly,
@@ -1291,10 +1291,10 @@ export default function PaperGeneratorView({
     // Only competitive papers have an exam; school requests used to carry a
     // stale "JEE Main" here.
     competitiveExam: isCompetitive ? competitiveExam : undefined,
-  }), [isCompetitive, assessmentTarget, assessmentType, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
+  }), [isCompetitive, assessmentTarget, assessmentType, autoFillLevels, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
 
-  // Per-level availability for the Balance step. Debounced because the
-  // teacher types percentages digit by digit.
+  // Per-level availability for the Balance step. Debounced because a slider
+  // sends a change for every step it is dragged.
   // Stored with the request it answers: counts from an older scope or split are
   // never shown (or fed to "Adjust split") after the inputs change.
   const availabilityKey = JSON.stringify(bankGenerateBody);
@@ -1302,7 +1302,7 @@ export default function PaperGeneratorView({
   const tierAvailability = availabilityState?.key === availabilityKey ? availabilityState.data : null;
   const setTierAvailability = (data: DifficultyAvailability | null) => setAvailabilityState(data ? { key: availabilityKey, data } : null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
-  const availabilityReady = !isUploadMix && builderStep === 3 && difficultyIsValid && remainingSlots > 0
+  const availabilityReady = !isUploadMix && builderStep === 3 && remainingSlots > 0
     && !(assessmentType === 'chapter' && topicSelections.length === 0);
   useEffect(() => {
     if (!availabilityReady) return;
@@ -1354,10 +1354,6 @@ export default function PaperGeneratorView({
     if (assessmentType === 'chapter' && topicSelections.length === 0) {
       setBuilderStep(2);
       showToast('Generation is blocked: choose at least one chapter in Step 2 first.');
-      return;
-    }
-    if (!difficultyIsValid) {
-      showToast(`Difficulty split must total 100%. It is currently ${difficultyTotal}%.`);
       return;
     }
     const remaining = totalQuestions - paperQuestions.length;
@@ -1770,6 +1766,7 @@ export default function PaperGeneratorView({
     setEasyPct(30);
     setMedPct(50);
     setHardPct(20);
+    setAutoFillLevels(true);
     setStudioTab('editor');
     setBuilderMode('configure');
     setBuilderStep(1);
@@ -2524,46 +2521,60 @@ export default function PaperGeneratorView({
               {!isUploadMix && <div className="difficulty-ratio-box">
                 <div className="ratio-header-row">
                   <span className="ratio-title">Difficulty Distribution</span>
-                  <span className={`ratio-subtitle ${difficultyIsValid ? '' : 'ratio-total-invalid'}`} role="status">
+                  <span className="ratio-subtitle" role="status">
                     Easy: {easyPct}% • {pyqOnly ? 'Medium' : 'Moderate'}: {medPct}% • {pyqOnly ? 'Hard' : 'Tough'}: {hardPct}%
                   </span>
                 </div>
 
-                <div className="difficulty-inputs" aria-label="Set exact difficulty percentages">
-                  <p>{pyqOnly ? 'PYQ mapping: Easy = Tier 0, Medium = Tier 1, Hard = Tier 2.' : `Exact difficulty bands: Easy = Tier 0–1, Moderate = Tier 2, Tough = ${includesExpertTier ? 'Tier 3–4' : 'Tier 3 only'}.`} The generator never substitutes another level.</p>
+                <div className="difficulty-inputs">
+                  <p>{t('paper.difficulty.sliderHelp')} {pyqOnly ? t('paper.difficulty.bandsPyq') : t('paper.difficulty.bands', { tough: includesExpertTier ? 'Tier 3–4' : 'Tier 3' })}</p>
                   {([
                     ['easy', pyqOnly ? 'Easy (Tier 0)' : 'Easy (Tier 0–1)', easyPct],
                     ['medium', pyqOnly ? 'Medium (Tier 1)' : 'Moderate (Tier 2)', medPct],
                     ['hard', pyqOnly ? 'Hard (Tier 2)' : (includesExpertTier ? 'Tough (Tier 3–4)' : 'Tough (Tier 3)'), hardPct],
                   ] as const).map(([level, label, value]) => (
-                    <label className={`difficulty-input difficulty-input-${level}`} key={level}>
+                    <div className={`difficulty-input difficulty-input-${level}`} key={level}>
                       <span>{label}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={value}
+                        onChange={(event) => updateDifficulty(level, event.target.value)}
+                        aria-label={t('paper.difficulty.sliderLabel', { label })}
+                        aria-valuetext={`${value}%`}
+                      />
                       <input
                         type="number"
                         min={0}
                         max={100}
                         inputMode="numeric"
                         value={value}
+                        onFocus={(event) => event.target.select()}
                         onChange={(event) => updateDifficulty(level, event.target.value)}
-                        aria-invalid={!difficultyIsValid}
-                        aria-describedby="difficulty-total-help"
+                        aria-label={t('paper.difficulty.sliderNumber', { label })}
                       />
                       <b>%</b>
-                    </label>
+                    </div>
                   ))}
-                  <span id="difficulty-total-help" className={`difficulty-total ${difficultyIsValid ? 'is-valid' : 'is-invalid'}`}>
-                    Total: {difficultyTotal}%{difficultyIsValid ? ' — ready' : ' — adjust to 100%'}
-                  </span>
+                  <label className="difficulty-autofill">
+                    <input type="checkbox" checked={autoFillLevels} onChange={(event) => setAutoFillLevels(event.target.checked)} />
+                    <span><b>{t('paper.difficulty.autoFill')}</b>{t(autoFillLevels ? 'paper.difficulty.autoFillOn' : 'paper.difficulty.autoFillOff')}</span>
+                  </label>
                 </div>
 
                 {availabilityReady && (availabilityLoading || tierAvailability) && (
                   <div className="difficulty-availability" role="status" aria-live="polite">
-                    <span className="difficulty-availability-title">{t('paper.difficulty.availabilityTitle')}</span>
+                    <span className="difficulty-availability-title">{t(autoFillLevels ? 'paper.difficulty.autoTitle' : 'paper.difficulty.availabilityTitle')}</span>
                     {availabilityLoading && !tierAvailability ? <span>{t('paper.difficulty.checking')}</span> : tierAvailability && <>
                       <ul>
                         {DIFFICULTY_LEVELS.map((level) => {
-                          const { needed, available } = tierAvailability.levels[level];
+                          const { needed, available, planned } = tierAvailability.levels[level];
                           const label = t(pyqOnly ? `paper.difficulty.labelPyq.${level}` : `paper.difficulty.label.${level}`);
+                          if (autoFillLevels) {
+                            const moved = planned !== undefined && planned !== needed;
+                            return <li key={level} className={needed ? 'is-ok' : 'is-unused'}>{t(moved ? 'paper.difficulty.autoLevelMoved' : 'paper.difficulty.autoLevel', { label, needed, planned: planned ?? needed })}</li>;
+                          }
                           const short = available < needed;
                           return <li key={level} className={short ? 'is-short' : needed ? 'is-ok' : 'is-unused'}>
                             {needed === 0
@@ -2574,7 +2585,10 @@ export default function PaperGeneratorView({
                           </li>;
                         })}
                       </ul>
-                      {hasShortfall(tierAvailability) && <button type="button" className="difficulty-adjust-button" onClick={applyFittedSplit}>{t('paper.difficulty.adjust')}</button>}
+                      {autoFillLevels && (tierAvailability.missing
+                        ? <span className="difficulty-availability-short">{t('paper.difficulty.notEnoughTotal', { available: tierAvailability.requested - tierAvailability.missing, requested: tierAvailability.requested })}</span>
+                        : DIFFICULTY_LEVELS.some((level) => tierAvailability.levels[level].planned !== tierAvailability.levels[level].needed) && <span>{t('paper.difficulty.autoMoved')}</span>)}
+                      {!autoFillLevels && hasShortfall(tierAvailability) && <button type="button" className="difficulty-adjust-button" onClick={applyFittedSplit}>{t('paper.difficulty.adjust')}</button>}
                     </>}
                   </div>
                 )}
@@ -2596,15 +2610,13 @@ export default function PaperGeneratorView({
                 <button
                   type="button"
                   onClick={handleGeneratePaper}
-                  disabled={generating || !difficultyIsValid || !hasRequiredChapterScope}
+                  disabled={generating || !hasRequiredChapterScope}
                   className="btn-huge-generate"
                 >
                   <Sparkles size={16} />
                   <span>
                     {generating
                       ? 'Generating from 5.27 Lakh Databank...'
-                      : !difficultyIsValid
-                      ? `Set difficulty total to 100% (${difficultyTotal}%)`
                       : !hasRequiredChapterScope
                       ? 'Choose a chapter in Step 2 first'
                       : paperQuestions.length > 0
@@ -2647,13 +2659,11 @@ export default function PaperGeneratorView({
                   type="button"
                   className="wizard-next-button wizard-generate-button"
                   onClick={() => void handleGeneratePaper()}
-                  disabled={generating || !difficultyIsValid || !hasRequiredChapterScope}
+                  disabled={generating || !hasRequiredChapterScope}
                 >
                   <Sparkles size={16} />
                   {generating
                     ? 'Building paper…'
-                    : !difficultyIsValid
-                    ? `Set difficulty total to 100% (${difficultyTotal}%)`
                     : !hasRequiredChapterScope
                     ? 'Choose a chapter in Step 2 first'
                     : paperQuestions.length >= totalQuestions
