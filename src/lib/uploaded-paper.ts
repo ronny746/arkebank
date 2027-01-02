@@ -121,6 +121,14 @@ export function matchStem(question: Pick<QuestionItem, 'question' | 'items' | 'm
 /** Drawing space in millimetres: more marks, more to draw. */
 export const drawingHeight = (marks: number) => Math.min(110, 40 + marks * 14);
 
+// Their answer is a number or an order, however many marks it carries.
+const ONE_LINE_TYPES = ['num', 'ord', 'sort'];
+/** Ruled lines under a question: 1 mark 1 line, 2 marks 3, 3 marks 5, 5 marks 9. */
+export function answerLines(type: string | undefined, marks: number): number {
+  if (!type || ONE_LINE_TYPES.includes(type)) return 1;
+  return Math.min(12, Math.max(1, Math.round(marks * 2 - 1)));
+}
+
 const UPLOAD_FIELDS = ['dataset', 'question_type', 'case_id', 'case_part', 'passage', 'items', 'matches', 'unit', 'also_accept'] as const;
 /** The extra fields of an uploaded question, for routes that rebuild a question field by field. */
 export const uploadFieldsOf = (question: Record<string, unknown>): Record<string, unknown> =>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freeMixUnits, groupMixUnits, isCorrectOption, matchStem, moveQuestionBlock, questionBlock, readMixCells, sameLetters, shortAnswer, toggleLetter, uploadFieldsOf } from '../../src/lib/uploaded-paper.ts';
+import { answerLines, freeMixUnits, groupMixUnits, isCorrectOption, matchStem, moveQuestionBlock, questionBlock, readMixCells, sameLetters, shortAnswer, toggleLetter, uploadFieldsOf } from '../../src/lib/uploaded-paper.ts';
 
 const row = (_id, question_type, marks, difficulty, extra = {}) => ({ _id, question_type, marks, difficulty, ...extra });
 const caseRows = [
@@ -65,4 +65,11 @@ test('match lists are taken out of the question text', () => {
 test('extra fields travel only with uploaded questions', () => {
   assert.deepEqual(uploadFieldsOf({ dataset: 'core_en_hi', passage: 'x' }), {});
   assert.deepEqual(uploadFieldsOf({ dataset: 'arke_original', passage: 'x', correct_answer: 'y' }), { dataset: 'arke_original', passage: 'x' });
+});
+
+test('answer lines grow with marks', () => {
+  assert.deepEqual([1, 2, 3, 5].map((marks) => answerLines('la', marks)), [1, 3, 5, 9]);
+  assert.equal(answerLines('case', 1.5), 2);
+  assert.equal(answerLines('la', 20), 12);
+  for (const type of ['num', 'ord', 'sort', undefined]) assert.equal(answerLines(type, 5), 1);
 });

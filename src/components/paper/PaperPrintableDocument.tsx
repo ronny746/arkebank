@@ -4,7 +4,7 @@ import React, { useMemo } from 'react';
 import { t } from '@/lib/i18n';
 import { QuestionItem, PaperMetadata } from '@/types/paper';
 import MathRenderer from '../MathRenderer';
-import { answerWithUnit, drawingHeight, isCorrectOption, isUploadedQuestion, matchStem, questionBlock, shortAnswer } from '@/lib/uploaded-paper';
+import { answerLines, answerWithUnit, drawingHeight, isCorrectOption, isUploadedQuestion, matchStem, questionBlock, shortAnswer } from '@/lib/uploaded-paper';
 
 interface PaperPrintableDocumentProps {
   metadata: PaperMetadata;
@@ -124,6 +124,7 @@ export default function PaperPrintableDocument({
     const qNeg = Number.isFinite(configuredNegativeMark) ? configuredNegativeMark : 1;
     const uploaded = isUploadedQuestion(q);
     const type = uploaded ? q.question_type : undefined;
+    const extraLines = (count: number) => Array.from({ length: count }, (_, line) => <i key={line} className="paper-answer-rule" />);
 
     return (
       <div className="paper-question-block">
@@ -203,6 +204,8 @@ export default function PaperPrintableDocument({
               </div>
             );
           })}
+          {/* True/False for more than 1 mark also asks for a reason. */}
+          {!isSolutions && type === 'tf' && qMarks > 1 && <div className="paper-answer-line">{extraLines(answerLines(type, qMarks) - 1)}</div>}
         </div>
           );
         } else {
@@ -212,7 +215,7 @@ export default function PaperPrintableDocument({
             return (
               <div className="paper-answer-line">
                 <span>{t('paper.print.answerLine')}</span>
-                {type === 'mat' ? Object.keys(q.items || {}).map((key) => <span key={key}>{key} – ______</span>) : <><i />{q.unit && <span>{q.unit}</span>}</>}
+                {type === 'mat' ? Object.keys(q.items || {}).map((key) => <span key={key}>{key} – ______</span>) : <><i />{q.unit && <span>{q.unit}</span>}{extraLines(answerLines(type, qMarks) - 1)}</>}
               </div>
             );
           }
