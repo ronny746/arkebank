@@ -7301,6 +7301,18 @@ div.exam-list-card {
 .upload-mix input { width: 60px; min-height: 40px; padding: 0 8px; border: 1px solid var(--card-border-hover); border-radius: 8px; background: var(--bg-white); color: var(--text-dark); font: 700 .9rem var(--font-main); }
 .upload-mix input:focus-visible { outline: 2px solid var(--primary-navy); outline-offset: 1px; }
 .upload-mix-none { color: var(--text-muted); }
+.upload-mix-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.upload-mix .upload-mix-target { display: grid; gap: 4px; margin: 0; font-size: .9rem; color: var(--text-dark); }
+.upload-mix-target small { color: var(--text-muted); }
+.upload-mix-mode { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--bg-slate); }
+.upload-mix :is(.upload-mix-mode button, .upload-mix-secondary) { min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--primary-navy); font: 700 .84rem var(--font-main); cursor: pointer; transition: background-color .15s ease-out, border-color .15s ease-out; }
+.upload-mix .upload-mix-mode button[aria-pressed='true'] { background: var(--primary-navy); color: var(--bg-white); }
+.upload-mix button.upload-mix-secondary { border-color: var(--card-border-hover); background: var(--bg-white); }
+.upload-mix button.upload-mix-secondary:hover:not(:disabled) { border-color: var(--primary-navy); }
+.upload-mix :is(.upload-mix-mode button, .upload-mix-secondary):focus-visible { outline: 2px solid var(--primary-navy); outline-offset: 2px; }
+.upload-mix button.upload-mix-secondary:disabled { opacity: .5; cursor: not-allowed; }
+.upload-mix .difficulty-input input[type='range'] { width: 100%; min-height: 32px; padding: 0; border: 0; }
+.upload-mix-footer > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .upload-mix-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; color: var(--primary-navy); }
 @media (max-width: 560px) { .upload-mix :is(th, td) { padding: 8px; } .upload-mix td label { flex-direction: column; align-items: flex-start; gap: 2px; } }
 .nta-written-answer { display: grid; gap: 6px; margin-top: 16px; font-size: .88rem; font-weight: 600; color: var(--text-body); }

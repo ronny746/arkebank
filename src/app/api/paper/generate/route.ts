@@ -10,7 +10,7 @@ import { questionIdVariants } from '@/lib/question-ids';
 import { allocateDifficultyTargets, DIFFICULTY_LEVELS, NEAREST_LEVELS, fillTargets, type DifficultyAvailability, type DifficultyLevel } from '@/lib/difficulty-split';
 import { t } from '@/lib/i18n';
 import { isUploadedQuestion } from '@/lib/uploaded-paper';
-import { buildSubjectPlan, planSlices, planTotal, type SubjectPlanEntry } from '@/lib/paper-plan';
+import { buildSubjectPlan, planSlices, planTotal, withoutPicked, type PlanFormat, type SubjectPlanEntry } from '@/lib/paper-plan';
 
 // Upper bound for any single query, so a slow scope fails fast and clearly.
 const QUERY_TIME_LIMIT_MS = 20000;
@@ -87,14 +87,20 @@ export async function POST(req: Request) {
     // school papers and chapter tests honour the teacher's own count (a CBSE
     // "Full syllabus · 35 questions" paper must deliver 35, not a fixed 50).
     const requestedTotal = Math.max(1, Math.min(180, parseInt(String(totalQuestions), 10) || 25));
-    const plan = buildSubjectPlan({
+    // Questions already in the paper: never sampled again, and counted towards
+    // the subject plan, so paper plus top-up is exactly the chosen size.
+    const inPaper = (Array.isArray(body.inPaper) ? body.inPaper as unknown[] : []).slice(0, 400)
+      .filter((item): item is { id: string; subject: string; format: string } => Boolean(item) && typeof (item as { id?: unknown }).id === 'string' && typeof (item as { subject?: unknown }).subject === 'string')
+      .map((item) => ({ id: item.id, subject: item.subject, format: (item.format === 'numerical' ? 'numerical' : 'mcq') as PlanFormat }));
+    const fullPlan = buildSubjectPlan({
       competitive: competitive && enforceAssessmentRule,
       competitiveExam,
       assessmentType,
       subjects: subjectList.length ? subjectList : (subject !== 'all' ? [subject] : []),
-      total: requestedTotal,
+      total: requestedTotal + inPaper.length,
       questionType,
     });
+    const plan = inPaper.length ? withoutPicked(fullPlan, inPaper, requestedTotal) : fullPlan;
     // No subject chosen at all: one pooled slice over the whole scope.
     // Zero-count entries (more subjects than questions) are dropped: they add
     // work and a count with limit 0 is rejected by MongoDB.
@@ -122,6 +128,8 @@ export async function POST(req: Request) {
 
     // Filters shared by every subject slice.
     const baseMatch: Record<string, any> = {};
+    const inPaperIds = questionIdVariants(inPaper.map((question) => question.id));
+    if (inPaperIds.length) baseMatch._id = { $nin: inPaperIds };
     // Tenant comes from the verified token: ARKE never samples TestlyPro.
     // Uploaded questions carry school marks and no penalty, which would break
     // the +4 / −1 scoring of a JEE or NEET paper.
@@ -316,7 +324,7 @@ export async function POST(req: Request) {
         for (const { other, otherIndex, from } of sources) {
           if (missing <= 0) break;
           const taken = new Set(sliceDocs.flat(2).map((doc) => String(doc._id || doc.id)));
-          const extra = await sampleTier({ ...other.match, _id: { $nin: questionIdVariants([...taken]) } }, { $in: levelTiers[from] }, missing);
+          const extra = await sampleTier({ ...other.match, _id: { $nin: [...inPaperIds, ...questionIdVariants([...taken])] } }, { $in: levelTiers[from] }, missing);
           sliceDocs[otherIndex][DIFFICULTY_LEVELS.indexOf(from)].push(...extra);
           if (extra.length && otherIndex !== index) formatSwaps.push(t('api.paper.formatSwap', { subject: slice.subject, count: extra.length, from: slice.format, to: other.format, level: t(`paper.difficulty.label.${level}`), toLevel: t(`paper.difficulty.label.${from}`) }));
           missing -= extra.length;

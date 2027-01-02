@@ -82,3 +82,27 @@ export function planSlices(entry: SubjectPlanEntry, questionType: string): Array
   }
   return [{ format: questionType || 'all', count: entry.count }];
 }
+
+/**
+ * Takes the questions already in the paper out of the plan, so a top-up gives
+ * each subject (and section) only what it still needs and the paper ends at
+ * exactly the chosen size. `remaining` is how many questions may still be added.
+ */
+export function withoutPicked(plan: SubjectPlanEntry[], picked: Array<{ subject: string; format: PlanFormat }>, remaining: number): SubjectPlanEntry[] {
+  const left = plan.map((entry) => {
+    const own = picked.filter((question) => question.subject === entry.subject);
+    if (!entry.formats) return { ...entry, count: Math.max(0, entry.count - own.length) };
+    const formats = Object.fromEntries(Object.entries(entry.formats).map(([format, count]) => [format, Math.max(0, count - own.filter((question) => question.format === format).length)]));
+    return { ...entry, formats, count: Object.values(formats).reduce((sum, count) => sum + count, 0) };
+  });
+  // More picked than one subject's share: the others give up a place.
+  for (let extra = planTotal(left) - remaining; extra > 0; extra -= 1) {
+    const largest = left.reduce((best, entry) => (entry.count > best.count ? entry : best));
+    largest.count -= 1;
+    if (largest.formats) {
+      const format = (largest.formats.mcq || 0) >= (largest.formats.numerical || 0) ? 'mcq' : 'numerical';
+      largest.formats = { ...largest.formats, [format]: (largest.formats[format] || 0) - 1 };
+    }
+  }
+  return left;
+}

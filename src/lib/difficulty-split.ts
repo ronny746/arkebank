@@ -104,3 +104,62 @@ export function fitSplitToAvailability(
 export function hasShortfall(availability: DifficultyAvailability): boolean {
   return DIFFICULTY_LEVELS.some((level) => availability.levels[level].available < availability.levels[level].needed);
 }
+
+/** One box of the ARKE Original table. `parts` is how many questions one pick adds: a case brings all of its parts. */
+export type MixStock = { type: string; marks: number; level: string; parts: number; available: number };
+
+/**
+ * Chooses how many of each type and marks to take so the paper gets exactly
+ * `total` questions in the asked Easy/Moderate/Tough split. Every type gets a
+ * fair turn. A level that runs out is covered by the nearest one. `start` holds
+ * picks the teacher already typed; they are kept and count towards the split.
+ * Returns one count per stock entry; the sum is lower only when nothing fits.
+ */
+export function planMix(stock: MixStock[], total: number, ratios: [number, number, number], start: number[] = []): number[] {
+  const counts = stock.map((item, index) => Math.min(item.available, Math.max(0, start[index] || 0)));
+  const byType = new Map<string, number>();
+  const byLevel = [0, 0, 0];
+  let left = total;
+  const take = (index: number, count = 1) => {
+    const { type, level, parts } = stock[index];
+    byType.set(type, (byType.get(type) || 0) + parts * count);
+    byLevel[Number(level) - 1] += parts * count;
+    left -= parts * count;
+  };
+  counts.forEach((count, index) => { if (count) take(index, count); });
+
+  // Takes up to `want` questions from one level, the least used type first.
+  // Returns how many it could not take.
+  const fill = (level: number, want: number): number => {
+    let open = Math.min(want, left);
+    const skipped = want - open;
+    for (;;) {
+      const next = stock.map((item, index) => ({ item, index }))
+        .filter(({ item, index }) => Number(item.level) === level + 1 && item.parts <= open && counts[index] < item.available)
+        .sort((a, b) => (byType.get(a.item.type) || 0) - (byType.get(b.item.type) || 0) || counts[a.index] - counts[b.index])[0];
+      if (!next) return open + skipped;
+      counts[next.index] += 1;
+      open -= next.item.parts;
+      take(next.index);
+    }
+  };
+  const targets = allocateDifficultyTargets(total, ratios);
+  const gaps = targets.map((target, level) => Math.max(0, fill(level, Math.max(0, target - byLevel[level]))));
+  // What a level could not give comes from its neighbours, nearest first.
+  for (const [level, name] of DIFFICULTY_LEVELS.entries()) {
+    for (const from of NEAREST_LEVELS[name]) gaps[level] = fill(DIFFICULTY_LEVELS.indexOf(from), gaps[level]);
+  }
+  // Typed picks or whole cases can leave a few places the split cannot name.
+  for (const level of [1, 0, 2]) fill(level, left);
+  // Only cases are left and they are too big for the gap: put back a few single
+  // questions picked here (never the teacher's own) so that one case fits.
+  for (let index = 0; left > 0 && index < stock.length; index += 1) {
+    const spare = stock[index].parts - left;
+    const singles = stock.flatMap((item, at) => (item.parts === 1 ? Array<number>(Math.max(0, counts[at] - (start[at] || 0))).fill(at) : []));
+    if (counts[index] >= stock[index].available || spare <= 0 || singles.length < spare) continue;
+    for (const at of singles.slice(-spare)) { counts[at] -= 1; take(at, -1); }
+    counts[index] += 1;
+    take(index);
+  }
+  return counts;
+}

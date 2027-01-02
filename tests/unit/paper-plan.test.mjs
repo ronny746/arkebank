@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSubjectPlan, planTotal, planSlices, splitEvenly } from '../../src/lib/paper-plan.ts';
+import { buildSubjectPlan, planTotal, planSlices, splitEvenly, withoutPicked } from '../../src/lib/paper-plan.ts';
 import { allocateDifficultyTargets } from '../../src/lib/difficulty-split.ts';
 
 const base = { competitive: true, assessmentType: 'full', total: 25, questionType: 'mcq' };
@@ -60,4 +60,21 @@ test('T2: the difficulty split holds inside every subject', () => {
 
 test('no subjects gives an empty plan (pooled fallback is the caller’s job)', () => {
   assert.deepEqual(buildSubjectPlan({ competitive: false, assessmentType: 'chapter', subjects: [], total: 10, questionType: 'all' }), []);
+});
+
+test('a top-up counts what is already in the paper, per subject and section', () => {
+  const plan = buildSubjectPlan({ ...base, competitiveExam: 'JEE Main', subjects: ['Physics', 'Chemistry', 'Mathematics'], questionType: 'all' });
+  const picked = [...Array(3).fill({ subject: 'Physics', format: 'mcq' }), { subject: 'Physics', format: 'numerical' }];
+  const rest = withoutPicked(plan, picked, 71);
+  assert.equal(planTotal(rest), 71);
+  assert.deepEqual(rest[0], { subject: 'Physics', count: 21, formats: { mcq: 17, numerical: 4 } });
+  assert.equal(rest[1].count, 25);
+  // Too many of one subject, or of another one: the total still holds.
+  for (const subject of ['Physics', 'Biology']) {
+    const over = withoutPicked(plan, Array(30).fill({ subject, format: 'mcq' }), 45);
+    assert.equal(planTotal(over), 45);
+    for (const entry of over) assert.equal(entry.count, entry.formats.mcq + entry.formats.numerical);
+  }
+  const school = buildSubjectPlan({ competitive: false, assessmentType: 'part', subjects: ['A', 'B'], total: 20, questionType: 'all' });
+  assert.deepEqual(withoutPicked(school, Array(4).fill({ subject: 'A', format: 'mcq' }), 16).map((entry) => entry.count), [6, 10]);
 });

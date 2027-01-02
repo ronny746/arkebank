@@ -1,7 +1,7 @@
 // Run with `npm test` (Node's built-in runner strips TypeScript types natively).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateDifficultyTargets, fillTargets, fitSplitToAvailability, hasShortfall, moveSplit } from '../../src/lib/difficulty-split.ts';
+import { allocateDifficultyTargets, fillTargets, fitSplitToAvailability, hasShortfall, moveSplit, planMix } from '../../src/lib/difficulty-split.ts';
 
 test('allocation always sums to the requested count', () => {
   for (const count of [1, 7, 25, 75, 180]) {
@@ -77,4 +77,37 @@ test('auto-fill always keeps the requested total', () => {
     assert.equal(filled.easy + filled.medium + filled.hard, 10);
     if (easy + medium + hard >= 10) assert.ok(filled.easy <= easy && filled.medium <= medium && filled.hard <= hard);
   }
+});
+
+test('ARKE Original auto select gives exactly the chosen number in the asked split', () => {
+  const stock = ['mcq', 'tf', 'sa'].flatMap((type) => ['1', '2', '3'].map((level) => ({ type, marks: 1, level, parts: 1, available: 100 })));
+  const added = (counts, from = stock) => counts.reduce((sum, count, index) => sum + count * from[index].parts, 0);
+  const perLevel = (counts, from = stock) => ['1', '2', '3'].map((level) => added(counts.map((count, index) => (from[index].level === level ? count : 0)), from));
+  for (const total of [1, 7, 25, 40, 113, 180]) {
+    for (const split of [[30, 50, 20], [0, 0, 100], [33, 33, 34], [100, 0, 0]]) {
+      const counts = planMix(stock, total, split);
+      assert.equal(added(counts), total);
+      assert.deepEqual(perLevel(counts), allocateDifficultyTargets(total, split));
+    }
+  }
+  // Every type gets a fair turn.
+  const even = planMix(stock, 30, [30, 50, 20]);
+  for (const type of ['mcq', 'tf', 'sa']) assert.equal(even.reduce((sum, count, index) => sum + (stock[index].type === type ? count : 0), 0), 10);
+
+  // A scarce level is covered by the nearest one.
+  const scarce = stock.map((item) => (item.level === '3' ? { ...item, available: 1 } : item));
+  assert.deepEqual(perLevel(planMix(scarce, 30, [30, 40, 30]), scarce), [9, 18, 3]);
+
+  // Cases add all their parts, and never push the paper past its size.
+  const cases = [{ type: 'case', marks: 4, level: '1', parts: 3, available: 9 }, { type: 'mcq', marks: 1, level: '1', parts: 1, available: 2 }, { type: 'mcq', marks: 1, level: '3', parts: 1, available: 9 }];
+  for (let total = 1; total <= 38; total += 1) {
+    for (const split of [[30, 50, 20], [100, 0, 0], [0, 0, 100]]) assert.equal(added(planMix(cases, total, split), cases), total);
+  }
+  assert.equal(added(planMix([cases[0]], 10, [30, 50, 20]), cases), 9);
+
+  // The teacher's own numbers stay; only the rest is filled.
+  const kept = planMix(stock, 20, [30, 50, 20], [0, 0, 7]);
+  assert.ok(kept[2] >= 7);
+  assert.equal(added(kept), 20);
+  assert.equal(added(planMix(stock, 5, [30, 50, 20], [9])), 9);
 });

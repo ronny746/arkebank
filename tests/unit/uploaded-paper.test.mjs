@@ -21,6 +21,9 @@ test('cells from the browser are checked', () => {
   const cell = { type: 'vsa', marks: 2, level: '1', count: 3 };
   const read = (value) => readMixCells(value, ['vsa', 'la']);
   assert.deepEqual(read([cell]), [cell]);
+  // Cases of 2 and of 3 questions are two different cells.
+  assert.equal(read([{ ...cell, parts: 2 }, { ...cell, parts: 3 }]).length, 2);
+  assert.equal(read([{ ...cell, parts: 0 }]), null);
   for (const bad of [null, [], [null], [{ ...cell, type: 'x' }], [{ ...cell, count: 0 }], [{ ...cell, count: 1.5 }], [{ ...cell, count: 999 }], [{ ...cell, marks: { $gt: 0 } }], [{ ...cell, level: '4' }], [cell, cell]]) assert.equal(read(bad), null);
 });
 

@@ -20,6 +20,7 @@ import { answerWithUnit, groupMixUnits, isCorrectOption, isUploadedQuestion, mov
 import { isUploadedOnlyType } from '@/lib/question-types';
 import type { UploadType } from '@/lib/question-upload';
 import UploadMixTable, { postUploads } from './UploadMixTable';
+import QuestionCountInput from './QuestionCountInput';
 import { 
   Sparkles, 
   Printer, 
@@ -286,7 +287,7 @@ export default function PaperGeneratorView({
   }, [tenant.portalName]);
 
   const isCompetitive = assessmentTarget === 'competitive';
-  // Uploaded questions are chosen by type, marks and level, not by a percentage split.
+  // Uploaded questions are chosen by type, marks and level, by hand or by percentage.
   const isUploadMix = bankDataset === 'arke_original' && !isCompetitive;
   const activeBoardName = selectedBoard === 'State board' ? selectedStateBoard : selectedBoard;
   // Combined Part tests and Full-syllabus papers can span multiple subjects.
@@ -595,6 +596,10 @@ export default function PaperGeneratorView({
   const [ownInstructions, setOwnInstructions] = useState<string[] | null>(null);
   const hasUploaded = paperQuestions.some(isUploadedQuestion);
   const marking = paperMarking(paperQuestions);
+  // What the generator must not pick again, and what its subject plan already has.
+  const inPaperForPlan = useMemo(() => paperQuestions.map((question) => ({
+    id: String(question._id || question.id), subject: question.subject || '', format: question.options?.length ? 'mcq' : 'numerical',
+  })), [paperQuestions]);
   const paperInstructions = (!hasUploaded && ownInstructions) || [
     t('paper.instructions.compulsory'),
     marking.marks === null ? t('paper.instructions.marks') : t('paper.instructions.marksEach', { marks: marking.marks }),
@@ -1000,9 +1005,8 @@ export default function PaperGeneratorView({
       showToast('Choose at least one chapter in Step 2 before setting paper balance.');
       return;
     }
-    // In teacher-picked mode, the paper contains exactly the questions the
-    // teacher reviewed. We never silently pad it with generated records.
-    if (paperQuestions.length > 0) setTotalQuestions(paperQuestions.length);
+    // The chosen question count stays: picking 3 of 25 by hand leaves 22 to
+    // generate. "Open paper" is there for a paper of only the picked ones.
     setBuilderStep(3);
   };
 
@@ -1039,14 +1043,19 @@ export default function PaperGeneratorView({
     setPaperQuestions((previous) => dedupeQuestions([...previous, ...questions.map((question) => (isUploadedQuestion(question) ? { ...question, negative_marks: 0 } : question))]));
     const existingIds = new Set(paperQuestions.map((question) => String(question._id || question.id)));
     const count = questions.filter((question) => !existingIds.has(String(question._id || question.id))).length;
-    // A case can bring more questions than the free slots; it is never cut.
-    setTotalQuestions((target) => Math.max(target, paperQuestions.length + count));
     return count;
   };
 
+  // A case is never cut, so one that does not fit is refused instead.
+  const fitsInPaper = (questions: QuestionItem[]) => {
+    const inPaper = new Set(paperQuestions.map((question) => String(question._id || question.id)));
+    return paperQuestions.length + questions.filter((question) => !inPaper.has(String(question._id || question.id))).length <= totalQuestions;
+  };
+
   const addWholeCase = async (part: QuestionItem) => {
-    const count = addUploaded(await withWholeCases([part]));
-    showToast(t('paper.mix.caseAdded', { count }));
+    const parts = await withWholeCases([part]);
+    if (!fitsInPaper(parts)) return showToast(t('paper.mix.caseTooBig', { count: parts.length, left: Math.max(0, totalQuestions - paperQuestions.length) }));
+    showToast(t('paper.mix.caseAdded', { count: addUploaded(parts) }));
   };
 
   const handleAddPreviewQuestion = async (candidate: QuestionItem) => {
@@ -1061,6 +1070,9 @@ export default function PaperGeneratorView({
       } catch (error) {
         return showToast(error instanceof Error ? error.message : t('api.paper.failed'));
       }
+      // A whole case stands where one question did only if both are the same size.
+      const [first, last] = questionBlock(paperQuestions, replacementIndex);
+      if (replacements.length !== last - first + 1) return showToast(t('paper.mix.replaceSize', { count: replacements.length, old: last - first + 1 }));
       replaceBlock(replacementIndex, replacements.map((question) => ({
         ...question,
         // An uploaded question keeps the marks its own sheet gives it.
@@ -1139,9 +1151,16 @@ export default function PaperGeneratorView({
     if (!additions.length) return showToast('Tick one or more new questions first.');
     if (additions.some((question) => question.case_id)) {
       try {
-        const count = addUploaded(await withWholeCases(additions));
+        const fitting: QuestionItem[] = [];
+        let skipped = false;
+        for (const question of additions) {
+          const next = dedupeQuestions([...fitting, ...await withWholeCases([question])]);
+          if (fitsInPaper(next)) fitting.splice(0, fitting.length, ...next);
+          else skipped = true;
+        }
+        const count = addUploaded(fitting);
         setCheckedPreviewIds([]);
-        showToast(t('paper.mix.added', { count, total: paperQuestions.length + count }));
+        showToast(skipped ? t('paper.mix.caseSkipped', { count }) : t('paper.mix.added', { count, total: paperQuestions.length + count }));
       } catch (error) {
         showToast(error instanceof Error ? error.message : t('api.paper.failed'));
       }
@@ -1154,7 +1173,8 @@ export default function PaperGeneratorView({
 
   const handleFillFromPreviewTopic = async () => {
     if (!hasPreviewScope) return;
-    const remaining = Math.max(1, totalQuestions - paperQuestions.length);
+    const remaining = totalQuestions - paperQuestions.length;
+    if (remaining <= 0) return showToast(t('paper.autoSelect.full', { count: paperQuestions.length }));
     setGenerating(true);
     try {
       const token = localStorage.getItem('arke_token');
@@ -1168,7 +1188,7 @@ export default function PaperGeneratorView({
           class_std: selectedClass, subject: pickerSubject, subjects: [...new Set(activePreviewScopes.map((scope) => scope.subject))],
           topics: activePreviewScopes.map((scope) => scope.topic),
           scopes: activePreviewScopes,
-          totalQuestions: remaining, lang: selectedLang,
+          totalQuestions: remaining, inPaper: inPaperForPlan, lang: selectedLang,
           difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct }, autoFill: autoFillLevels,
           dataset: bankDataset, hasImageOnly, pyqOnly, questionType, marksPerQuestion, negativeMarks,
           assessmentTarget, assessmentType, competitiveExam: isCompetitive ? competitiveExam : undefined,
@@ -1285,6 +1305,7 @@ export default function PaperGeneratorView({
     topics: selectedTopics,
     scopes: topicSelections,
     totalQuestions: remainingSlots,
+    inPaper: inPaperForPlan,
     difficultyDistribution: { easy: easyPct, medium: medPct, hard: hardPct }, autoFill: autoFillLevels,
     lang: selectedLang,
     hasImageOnly,
@@ -1297,7 +1318,7 @@ export default function PaperGeneratorView({
     // Only competitive papers have an exam; school requests used to carry a
     // stale "JEE Main" here.
     competitiveExam: isCompetitive ? competitiveExam : undefined,
-  }), [isCompetitive, assessmentTarget, assessmentType, autoFillLevels, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
+  }), [isCompetitive, assessmentTarget, assessmentType, autoFillLevels, bankDataset, competitiveExam, easyPct, hardPct, hasImageOnly, inPaperForPlan, marksPerQuestion, medPct, negativeMarks, pyqOnly, questionType, remainingSlots, selectedClass, selectedLang, selectedSubject, selectedSubjects, selectedTopics, topicSelections]);
 
   // Per-level availability for the Balance step. Debounced because a slider
   // sends a change for every step it is dragged.
@@ -1447,7 +1468,6 @@ export default function PaperGeneratorView({
       const [first, last] = questionBlock(previous, position);
       return dedupeQuestions([...previous.slice(0, first), ...replacements, ...previous.slice(last + 1)]);
     });
-    setTotalQuestions((slots) => Math.max(slots, paperQuestions.length + replacements.length - 1));
   };
 
   // 1-Click Swap Question with similar topic & difficulty
@@ -1463,7 +1483,7 @@ export default function PaperGeneratorView({
         const [unit] = groupMixUnits(paperQuestions.slice(first, last + 1) as unknown as MixRow[]);
         const { questions } = await postUploads({
           mode: 'pick', class_std: currentQ.class_std, lang: currentQ.lang, scopes: [{ subject: currentQ.subject, topic: currentQ.topic }],
-          excludeIds: paperQuestions.map((question) => String(question._id)), cells: [{ type: unit.type, marks: unit.marks, level: unit.level, count: 1 }],
+          excludeIds: paperQuestions.map((question) => String(question._id)), cells: [{ type: unit.type, marks: unit.marks, level: unit.level, count: 1, parts: unit.ids.length }],
         });
         replaceBlock(index, questions);
         showToast(`🔄 Question Q.${index + 1} swapped with fresh question!`);
@@ -2231,12 +2251,9 @@ export default function PaperGeneratorView({
                     ))}
                     <div className="custom-count-wrap">
                       <span className="custom-count-label">Custom:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={180}
+                      <QuestionCountInput
                         value={totalQuestions}
-                        onChange={(e) => setTotalQuestions(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                        onCount={setTotalQuestions}
                         disabled={assessmentRule.locked}
                         className="custom-stepper-input"
                         title="Set target question slots"
@@ -2302,7 +2319,7 @@ export default function PaperGeneratorView({
                     <div className="auto-select-copy">
                       <b>{t('paper.autoSelect.title')}</b>
                       <span>
-                        {isUploadMix ? t('paper.mix.banner') : remainingSlots > 0
+                        {isUploadMix && remainingSlots > 0 ? t('paper.mix.banner', { count: remainingSlots }) : remainingSlots > 0
                           ? t(topicSelections.length > 0 ? 'paper.autoSelect.summary' : 'paper.autoSelect.summaryFull', { count: remainingSlots, chapters: topicSelections.length, easy: easyPct, medium: medPct, hard: hardPct })
                           : t('paper.autoSelect.full', { count: paperQuestions.length })}
                       </span>
@@ -2311,12 +2328,10 @@ export default function PaperGeneratorView({
                     <div className="auto-select-actions">
                       {/* Goes through Balance & build so the split and per-level
                           availability are seen before questions are picked. */}
-                      <button type="button" className="auto-select-primary" onClick={() => (isUploadMix || remainingSlots > 0 ? setBuilderStep(3) : void handleGeneratePaper())} disabled={generating}>
+                      <button type="button" className="auto-select-primary" onClick={() => (remainingSlots > 0 ? setBuilderStep(3) : void handleGeneratePaper())} disabled={generating}>
                         <Sparkles size={16} />
-                        {generating ? t('paper.autoSelect.working') : isUploadMix ? t('paper.mix.bannerCta') : remainingSlots > 0 ? t('paper.autoSelect.cta', { count: remainingSlots }) : t('paper.autoSelect.openPaper')}
+                        {generating ? t('paper.autoSelect.working') : isUploadMix && remainingSlots > 0 ? t('paper.mix.bannerCta', { count: remainingSlots }) : remainingSlots > 0 ? t('paper.autoSelect.cta', { count: remainingSlots }) : t('paper.autoSelect.openPaper')}
                       </button>
-                      {/* Not openBalanceStep: that shrinks the target to the hand-picked
-                          count, which would contradict the count this banner promises. */}
                       {remainingSlots > 0 && !isUploadMix && <button type="button" className="btn-text-action" onClick={() => setBuilderStep(3)}>{t('paper.autoSelect.changeSplit')}</button>}
                     </div>
                   </div>
@@ -2522,8 +2537,17 @@ export default function PaperGeneratorView({
               {isUploadMix && builderStep === 3 && <UploadMixTable
                 scope={{ class_std: selectedClass, lang: selectedLang, subjects: selectedSubjects, scopes: topicSelections, excludeIds: paperQuestions.map((question) => String(question._id)) }}
                 type={questionType}
+                target={totalQuestions}
+                inPaper={paperQuestions.length}
+                split={{ easy: easyPct, medium: medPct, hard: hardPct }}
+                onSplit={updateDifficulty}
                 onPicked={(questions) => {
                   const count = addUploaded(questions);
+                  // Part of a paper: stay here until it has all its questions.
+                  if (paperQuestions.length + count < totalQuestions) {
+                    showToast(t('paper.mix.addedPart', { count, left: totalQuestions - paperQuestions.length - count }));
+                    return;
+                  }
                   setStudioTab('editor');
                   setBuilderMode('edit');
                   showToast(t('paper.mix.added', { count, total: paperQuestions.length + count }));
@@ -2632,8 +2656,10 @@ export default function PaperGeneratorView({
                       ? 'Generating from 5.27 Lakh Databank...'
                       : !hasRequiredChapterScope
                       ? 'Choose a chapter in Step 2 first'
-                      : paperQuestions.length > 0
+                      : paperQuestions.length >= totalQuestions
                       ? `Open paper with ${paperQuestions.length} selected questions`
+                      : paperQuestions.length > 0
+                      ? t('paper.generateMore', { count: remainingSlots, total: totalQuestions })
                       : `⚡ Generate ${totalQuestions} Questions Paper`}
                   </span>
                 </button>

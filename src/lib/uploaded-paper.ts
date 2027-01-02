@@ -12,10 +12,11 @@ export const MIX_LEVELS: Level[] = ['1', '2', '3'];
 export type MixRow = { _id: string; question_type: string; marks: number; difficulty: string; case_id?: string | null; case_part?: number | null };
 /** What is picked as one thing: a question, or a whole case with all its parts. */
 export type MixUnit = { type: string; marks: number; level: string; ids: string[] };
-export type MixCell = { type: string; marks: number; level: string; count: number };
+/** `parts` is the questions in one unit, so cases of another size are never mixed in. */
+export type MixCell = { type: string; marks: number; level: string; count: number; parts?: number };
 
 export const isUploadedQuestion = (question: { dataset?: unknown } | null | undefined): boolean => question?.dataset === 'arke_original';
-export const mixKey = (cell: { type: string; marks: number; level: string }) => `${cell.type}|${cell.marks}|${cell.level}`;
+export const mixKey = (cell: { type: string; marks: number; level: string; parts?: number }) => `${cell.type}|${cell.marks}|${cell.level}${cell.parts && cell.parts > 1 ? `|${cell.parts}` : ''}`;
 
 /** Marks of a case are the sum of its parts; its level is that of the first part. */
 export function groupMixUnits(rows: MixRow[]): MixUnit[] {
@@ -46,10 +47,11 @@ export function readMixCells(value: unknown, types: readonly string[]): MixCell[
   if (!Array.isArray(value) || !value.length || value.length > 200) return null;
   const cells: MixCell[] = [];
   for (const item of value) {
-    const { type, marks, level, count } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const { type, marks, level, count, parts } = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     if (typeof type !== 'string' || !types.includes(type) || !MIX_LEVELS.includes(level as Level)) return null;
     if (typeof marks !== 'number' || !(marks > 0) || !Number.isInteger(count) || (count as number) < 1 || (count as number) > 180) return null;
-    cells.push({ type, marks, level: level as string, count: count as number });
+    if (parts !== undefined && (!Number.isInteger(parts) || (parts as number) < 1)) return null;
+    cells.push({ type, marks, level: level as string, count: count as number, ...(parts === undefined ? {} : { parts: parts as number }) });
   }
   return new Set(cells.map(mixKey)).size === cells.length ? cells : null;
 }

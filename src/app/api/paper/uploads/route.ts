@@ -63,9 +63,9 @@ export async function POST(req: Request) {
     const units = freeMixUnits(groupMixUnits(rows), used);
 
     if (mode === 'counts') {
-      const counts: Record<string, { type: string; marks: number; level: string; available: number }> = {};
-      for (const { type, marks, level } of units) {
-        const cell = { type, marks, level };
+      const counts: Record<string, { type: string; marks: number; level: string; parts: number; available: number }> = {};
+      for (const { type, marks, level, ids } of units) {
+        const cell = { type, marks, level, parts: ids.length };
         counts[mixKey(cell)] = { ...cell, available: (counts[mixKey(cell)]?.available || 0) + 1 };
       }
       return NextResponse.json({ success: true, cells: Object.values(counts) });
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
     const questions: Document[] = [];
     const short: string[] = [];
     for (const cell of cells) {
-      const waiting = shuffled(units.filter((unit) => mixKey(unit) === mixKey(cell)));
+      const waiting = shuffled(units.filter((unit) => mixKey({ ...unit, parts: cell.parts && unit.ids.length }) === mixKey(cell)));
       const chosen: Document[][] = [];
       // A question held back for its formatting is replaced by the next free one.
       while (chosen.length < cell.count && waiting.length) {
