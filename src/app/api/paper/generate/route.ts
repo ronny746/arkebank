@@ -224,23 +224,22 @@ export async function POST(req: Request) {
       })) as DifficultyAvailability['levels'];
       if (!autoFill) return { requested: totalCount, levels, slices: rows };
 
-      // Filled per slice, as sampling does: one subject's spare questions must
-      // not hide another subject's gap.
-      const filled = slices.map((slice, index) => {
-        const sliceRows = rows.slice(index * DIFFICULTY_LEVELS.length, (index + 1) * DIFFICULTY_LEVELS.length);
-        return fillTargets(slice.targets, Object.fromEntries(sliceRows.map((row) => [row.level, row.available])) as Record<DifficultyLevel, number>);
+      // Filled per subject, as sampling does: one subject's spare questions must
+      // not hide another subject's gap, but its formats stand in for each other.
+      let missing = 0;
+      const filled = [...new Set(slices.map((slice) => slice.subject))].map((name) => {
+        const perLevel = (key: 'needed' | 'available') => Object.fromEntries(DIFFICULTY_LEVELS.map((level) => [level,
+          rows.filter((row) => row.subject === name && row.level === level).reduce((sum, row) => sum + row[key], 0)])) as Record<DifficultyLevel, number>;
+        const targets = perLevel('needed');
+        const available = perLevel('available');
+        const total = (counts: Record<DifficultyLevel, number>) => DIFFICULTY_LEVELS.reduce((sum, level) => sum + counts[level], 0);
+        missing += Math.max(0, total(targets) - total(available));
+        return fillTargets(targets, available);
       });
       for (const level of DIFFICULTY_LEVELS) {
         levels[level].planned = levels[level].needed;
         levels[level].needed = filled.reduce((sum, targets) => sum + targets[level], 0);
       }
-      // A subject's formats can stand in for each other, so the paper is only
-      // short when the whole subject is.
-      const missing = [...new Set(slices.map((slice) => slice.subject))].reduce((sum, name) => {
-        const wanted = slices.filter((slice) => slice.subject === name).reduce((total, slice) => total + slice.count, 0);
-        const found = rows.filter((row) => row.subject === name).reduce((total, row) => total + row.available, 0);
-        return sum + Math.max(0, wanted - found);
-      }, 0);
       return { requested: totalCount, levels, slices: rows, missing };
     };
 
@@ -266,9 +265,10 @@ export async function POST(req: Request) {
           const excluded = (match._id as { $nin?: unknown[] } | undefined)?.$nin || [];
           tierMatch._id = { $nin: [...excluded, ...questionIdVariants([...seen])] };
         }
+        const size = Math.min(240, Math.max(needed * 3, 20));
         const pipeline = [
           { $match: tierMatch },
-          { $sample: { size: Math.min(240, Math.max(needed * 3, 20)) } },
+          { $sample: { size } },
         ];
         const sampled = await questionsCol.aggregate(pipeline, { maxTimeMS: QUERY_TIME_LIMIT_MS }).toArray();
         const safeSample = await keepTeacherSafeQuestions(db, sampled);
@@ -279,6 +279,9 @@ export async function POST(req: Request) {
             safe.push(doc);
           }
         });
+        // Fewer than asked means that was everything: another try scans the same
+        // rows for nothing (seconds each for Mathematics numericals).
+        if (sampled.length < size) break;
       }
       return safe;
     };
@@ -292,8 +295,7 @@ export async function POST(req: Request) {
     // level, e.g. Core EN/HI has no Tough Mathematics numerical. Fill such a
     // gap from a sibling format of the SAME subject and SAME level: subject
     // quota and difficulty split stay exact, only the format split shifts,
-    // and the teacher is told. With auto-fill, the slice's own nearest level is
-    // tried first, then the siblings at any level.
+    // and the teacher is told. With auto-fill, other levels come after that.
     const formatSwaps: string[] = [];
     for (let index = 0; index < slices.length; index += 1) {
       const slice = slices[index];
@@ -303,12 +305,13 @@ export async function POST(req: Request) {
       for (let levelIndex = 0; levelIndex < DIFFICULTY_LEVELS.length; levelIndex += 1) {
         const level = DIFFICULTY_LEVELS[levelIndex];
         let missing = slice.targets[level] - sliceDocs[index][levelIndex].length;
+        const sameLevel = siblings.map((sibling) => ({ ...sibling, from: level }));
         const sources = autoFill
           ? [
-            ...NEAREST_LEVELS[level].map((from) => ({ other: slice, otherIndex: index, from })),
-            ...siblings.flatMap((sibling) => [level, ...NEAREST_LEVELS[level]].map((from) => ({ ...sibling, from }))),
+            ...sameLevel,
+            ...NEAREST_LEVELS[level].flatMap((from) => [{ other: slice, otherIndex: index, from }, ...siblings.map((sibling) => ({ ...sibling, from }))]),
           ]
-          : siblings.map((sibling) => ({ ...sibling, from: level }));
+          : sameLevel;
         for (const { other, otherIndex, from } of sources) {
           if (missing <= 0) break;
           const taken = new Set(sliceDocs.flat(2).map((doc) => String(doc._id || doc.id)));
